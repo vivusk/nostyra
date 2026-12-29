@@ -17,6 +17,7 @@ final class GamePadOverlayView: UIView {
     private let onFastForwardRelease: (Int64) -> Void
     private let onFastForwardCancel: () -> Void
     private let onNextViewTap: () -> Void
+    private let onRewindHold: (Bool) -> Void
 
     private let dpad: DpadView
     private var stickL: AnalogStickView?
@@ -29,8 +30,10 @@ final class GamePadOverlayView: UIView {
     private var buttonTouches = PadTouches<UITouch>()
     private var fastForwardTouch: UITouch?
     private var fastForwardDownTime: TimeInterval = 0
+    private var rewindTouch: UITouch?
 
     private var currentLayout: GameScreenLayout?
+    private var padHidden = false
 
     init(
         profile: PadProfile,
@@ -41,7 +44,8 @@ final class GamePadOverlayView: UIView {
         onFastForwardPress: @escaping () -> Void,
         onFastForwardRelease: @escaping (Int64) -> Void,
         onFastForwardCancel: @escaping () -> Void,
-        onNextViewTap: @escaping () -> Void
+        onNextViewTap: @escaping () -> Void,
+        onRewindHold: @escaping (Bool) -> Void = { _ in }
     ) {
         self.profile = profile
         self.controls = controls
@@ -52,6 +56,7 @@ final class GamePadOverlayView: UIView {
         self.onFastForwardRelease = onFastForwardRelease
         self.onFastForwardCancel = onFastForwardCancel
         self.onNextViewTap = onNextViewTap
+        self.onRewindHold = onRewindHold
         self.dpad = DpadView(split: profile.kind.looksLikePlayStation)
         super.init(frame: .zero)
 
@@ -119,37 +124,43 @@ final class GamePadOverlayView: UIView {
         buttonViews[.fastForward]?.isActive = active
     }
 
+    func showRewind(held: Bool) {
+        buttonViews[.rewind]?.isActive = held
+    }
+
+    /// `touchHidden`: only the buttons of the toolbar are left.
     func applyLayout(_ layout: GameScreenLayout, touchHidden: Bool) {
         currentLayout = layout
-        if touchHidden {
-            if !isHidden { cancelAllTouches() }
-            isHidden = true
-            return
-        }
-        isHidden = false
+        if touchHidden != padHidden { cancelAllTouches() }
+        padHidden = touchHidden
         dpad.setLandscape(!layout.below)
         stickL?.showLandscape(!layout.below)
         stickR?.showLandscape(!layout.below)
 
         var placed = Set<PadControl>()
-        for item in layout.controls {
+        let items = touchHidden ? layout.toolbarControls : layout.allControls
+        for item in items {
             let control = item.placement.control
             if control == .dpad {
                 dpad.frame = item.box.cgRect
                 dpad.isHidden = false
+                dpad.alpha = CGFloat(item.alpha)
                 placed.insert(.dpad)
             } else if control == .stickL, let stick = stickL {
                 stick.frame = item.box.cgRect
+                stick.placeAlpha = CGFloat(item.alpha)
                 stick.isHidden = false
                 placed.insert(.stickL)
             } else if control == .stickR, let stick = stickR {
                 stick.frame = item.box.cgRect
+                stick.placeAlpha = CGFloat(item.alpha)
                 stick.isHidden = false
                 placed.insert(.stickR)
             } else if let button = buttonViews[control] {
                 button.frame = item.box.cgRect
-                button.applyStyle(item.style)
+                button.applyStyle(item.style, toolbar: item.inToolbar)
                 button.isHidden = false
+                button.alpha = CGFloat(item.alpha)
                 placed.insert(control)
             }
         }
@@ -166,6 +177,10 @@ final class GamePadOverlayView: UIView {
         if fastForwardTouch != nil {
             fastForwardTouch = nil
             onFastForwardCancel()
+        }
+        if rewindTouch != nil {
+            rewindTouch = nil
+            onRewindHold(false)
         }
         buttonTouches.cancelAll()
         dpad.activeMask = 0
@@ -213,6 +228,10 @@ final class GamePadOverlayView: UIView {
                     fastForwardDownTime = touch.timestamp
                     onFastForwardPress()
                 }
+                if hit == .rewind && rewindTouch == nil {
+                    rewindTouch = touch
+                    onRewindHold(true)
+                }
             }
         }
         syncButtonState()
@@ -242,6 +261,7 @@ final class GamePadOverlayView: UIView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         var tapped: [PadControl] = []
         for touch in touches {
+            letGoOfRewind(touch)
             if touch === dpadTouch {
                 dpadTouch = nil
                 dpad.activeMask = 0
@@ -274,8 +294,15 @@ final class GamePadOverlayView: UIView {
         }
     }
 
+    private func letGoOfRewind(_ touch: UITouch) {
+        guard touch === rewindTouch else { return }
+        rewindTouch = nil
+        onRewindHold(false)
+    }
+
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
+            letGoOfRewind(touch)
             if touch === dpadTouch {
                 dpadTouch = nil
                 dpad.activeMask = 0

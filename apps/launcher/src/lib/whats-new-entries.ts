@@ -108,6 +108,19 @@ export const RELEASE_NEWS: ReleaseNews = {
       ],
     },
     {
+      id: "touch-editor",
+      kind: "new",
+      title: "Arrange the touch controls your way",
+      summary: "Move or hide any button, and move or resize the picture.",
+      only: ["android", "ios"],
+      details: [
+        "Choose Edit controls in the menu of a game, or a system in Settings → Gameplay → Touch controls.",
+        "Drag a button to move it, also Menu, save, load, rewind and fast-forward. Tap it and then the eye to hide it. Menu always stays.",
+        "Drag the picture to move it, or tap it to change its size.",
+        "Systems with the same buttons share your changes. Portrait and landscape each have their own.",
+      ],
+    },
+    {
       id: "touch-buttons",
       kind: "improved",
       title: "The right touch buttons for every system",

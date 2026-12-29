@@ -30,21 +30,18 @@ final class GameViewController: UIViewController {
     )
     private lazy var toolbar = GameToolbarView(
         profile: profile,
-        onQuickSave: { [weak self] in self?.quickSave() },
-        onQuickLoad: { [weak self] in self?.quickLoad() },
-        onMenu: { [weak self] in self?.openMenu() },
-        onToggleAnalog: { [weak self] in self?.toggleAnalog() },
-        onRewindHold: { [weak self] held in self?.holdRewind(held) },
-        onNextView: { [weak self] in self?.showNextView() },
-        onMicHold: { [weak self] held in
-            self?.controls.setBit(source: "touch:mic", bit: PadButtonBit.l3.rawValue, pressed: held)
-        }
+        onToggleAnalog: { [weak self] in self?.toggleAnalog() }
     )
     private lazy var padOverlay = makePadOverlay()
     /// Over a second screen, or over a picture that a Wii Remote points at.
     private lazy var penView = makePenView()
     /// Of the game's last picture; empty before the first one.
     private var picture = PenPicture(width: 0, height: 0)
+    private let editsStore = PadEditsStore()
+    /// The player's changes to the pad as it is shown now, and where they are kept.
+    private var edits = PadEdits()
+    private var editsKey: String?
+    private(set) var editor: PadEditorView?
     private lazy var screenViews = GameScreenViews(statesPath: args.states)
     private lazy var rewindOverlay = GameRewindOverlay(
         onStepBack: { [weak self] completion in
@@ -70,6 +67,7 @@ final class GameViewController: UIViewController {
     private var launchReported = false
     private var exiting = false
     private var menuOpen = false
+    private var rewindShown = false
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
@@ -110,8 +108,8 @@ final class GameViewController: UIViewController {
         view.addSubview(videoView)
         // Under the pad, which lets every touch beside its buttons through.
         if let penView { view.addSubview(penView) }
-        view.addSubview(padOverlay)
         view.addSubview(toolbar)
+        view.addSubview(padOverlay)
         view.addSubview(rewindOverlay)
         setupSaveRetryOverlay()
         setupNoticeBanner()
@@ -129,10 +127,14 @@ final class GameViewController: UIViewController {
                 return self.profile.kind.sticksAlwaysOn || self.profile.kind == .ps1 && self.emulation.analog.enabled
             },
             onConnectionChanged: { [weak self] _ in
-                self?.view.setNeedsLayout()
+                guard let self else { return }
+                // A controller hides what the editor shows.
+                if self.hasController() { self.closeEditor() }
+                self.view.setNeedsLayout()
             },
             onMenuToggle: { [weak self] in
                 guard let self else { return }
+                if self.editor != nil { return self.closeEditor() }
                 if let presented = self.presentedViewController {
                     presented.dismiss(animated: true)
                 } else {
@@ -183,6 +185,12 @@ final class GameViewController: UIViewController {
         )
         let width = Int(bounds.width.rounded())
         let height = Int(bounds.height.rounded())
+        let screenView = screenViews.view(portrait: portrait)
+        let key = padEditsKey(kind: profile.kind, width: width, height: height, view: screenView)
+        if key != editsKey {
+            editsKey = key
+            edits = editsStore[key]
+        }
         let layout = GameScreenLayout.compute(
             width: width,
             height: height,
@@ -190,8 +198,11 @@ final class GameViewController: UIViewController {
             gestures: gesturesBox,
             density: 1,
             profile: profile,
-            view: screenViews.view(portrait: portrait),
-            touchControlsHidden: touchHidden
+            view: screenView,
+            touchControlsHidden: touchHidden,
+            rewindAvailable: emulation.rewind.available,
+            edits: edits,
+            editing: editor != nil
         )
 
         videoView.frame = layout.frame.game.cgRect
@@ -210,6 +221,8 @@ final class GameViewController: UIViewController {
         }
         padOverlay.frame = bounds
         padOverlay.applyLayout(layout, touchHidden: touchHidden)
+        editor?.frame = bounds
+        editor?.show(layout, edits: edits)
         rewindOverlay.frame = bounds
         saveRetryOverlay.frame = bounds
     }
@@ -256,7 +269,7 @@ final class GameViewController: UIViewController {
 
         emulation.onPictureChanged = { [weak self] picture in
             DispatchQueue.main.async {
-                guard let self, self.profile.grip != nil else { return }
+                guard let self else { return }
                 self.picture = picture
                 self.penView?.picture = picture
             }
@@ -299,7 +312,7 @@ final class GameViewController: UIViewController {
     // MARK: - Menu, Slot Picker, Rewind, Fast-forward, Analog
 
     private func openMenu() {
-        guard !menuOpen, presentedViewController == nil, !emulation.waitingForSaveRetry else { return }
+        guard !menuOpen, editor == nil, presentedViewController == nil, !emulation.waitingForSaveRetry else { return }
         menuOpen = true
         pauseForUI()
 
@@ -311,6 +324,7 @@ final class GameViewController: UIViewController {
             analog: profile.kind == .ps1 ? emulation.analog.enabled : nil,
             lidClosed: profile.kind == .ds ? emulation.dualScreen.closed : nil,
             grip: profile.grip,
+            controlsEditable: !hasController(),
             rewindAvailable: emulation.rewind.available,
             benchmarkAvailable: GameBenchmarkRun.isAvailable,
             benchmarkRemainingSeconds: emulation.benchmarkRemainingSeconds
@@ -351,6 +365,10 @@ final class GameViewController: UIViewController {
             selectGrip: { [weak self] grip in
                 self?.selectGrip(grip)
             },
+            editControls: { [weak self] in
+                self?.menuOpen = false
+                self?.openEditor()
+            },
             openRewind: { [weak self] in
                 self?.menuOpen = false
                 self?.openRewindOverlay()
@@ -370,6 +388,38 @@ final class GameViewController: UIViewController {
 
         let sheet = GameMenuSheetViewController(state: menuState, actions: actions)
         present(sheet, animated: true)
+    }
+
+    /// The game is paused already, by the menu.
+    func openEditor() {
+        guard editor == nil, !hasController() else { return resumeGame() }
+        let editor = PadEditorView(
+            kind: profile.kind,
+            pictureAspect: { [weak self] in
+                guard let self else { return 4 / 3 }
+                if let aspect = self.profile.displayAspect { return aspect }
+                return self.picture.height > 0 ? Float(self.picture.width) / Float(self.picture.height) : 4 / 3
+            },
+            onChange: { [weak self] edits, finished in
+                guard let self, let key = self.editsKey else { return }
+                self.edits = edits
+                if finished { self.editsStore[key] = edits }
+                self.view.setNeedsLayout()
+            },
+            onDone: { [weak self] in self?.closeEditor() }
+        )
+        self.editor = editor
+        view.insertSubview(editor, aboveSubview: padOverlay)
+        view.setNeedsLayout()
+    }
+
+    /// Back to the menu, as from the slot picker.
+    private func closeEditor() {
+        guard let editor else { return }
+        editor.removeFromSuperview()
+        self.editor = nil
+        view.setNeedsLayout()
+        openMenu()
     }
 
     private func openSlotPicker() {
@@ -452,7 +502,8 @@ final class GameViewController: UIViewController {
             onFastForwardPress: { [weak self] in self?.pressFastForward() },
             onFastForwardRelease: { [weak self] heldMs in self?.releaseFastForward(heldMillis: heldMs) },
             onFastForwardCancel: { [weak self] in self?.cancelFastForward() },
-            onNextViewTap: { [weak self] in self?.showNextView() }
+            onNextViewTap: { [weak self] in self?.showNextView() },
+            onRewindHold: { [weak self] held in self?.holdRewind(held) }
         )
     }
 
@@ -472,7 +523,7 @@ final class GameViewController: UIViewController {
         padOverlay = makePadOverlay()
         penView = makePenView()
         // In the same order as in `viewDidLoad`.
-        view.insertSubview(padOverlay, aboveSubview: videoView)
+        view.insertSubview(padOverlay, aboveSubview: toolbar)
         if let penView { view.insertSubview(penView, aboveSubview: videoView) }
         refreshSpeedUI()
         view.setNeedsLayout()
@@ -499,7 +550,12 @@ final class GameViewController: UIViewController {
     }
 
     private func refreshRewindUI() {
-        toolbar.showRewind(available: emulation.rewind.available, held: emulation.rewind.active)
+        padOverlay.showRewind(held: emulation.rewind.active)
+        let available = emulation.rewind.available
+        if available != rewindShown {
+            rewindShown = available
+            view.setNeedsLayout()
+        }
     }
 
     private func pauseForUI() {
@@ -559,7 +615,7 @@ final class GameViewController: UIViewController {
             self.savedSinceResign = false
             guard self.launched else { return }
             // Stay paused after returning from background/interruption; present menu so user taps Resume.
-            if self.emulation.isPaused && !self.menuOpen && self.presentedViewController == nil && self.rewindOverlay.isHidden && !self.emulation.waitingForSaveRetry {
+            if self.emulation.isPaused && !self.menuOpen && self.editor == nil && self.presentedViewController == nil && self.rewindOverlay.isHidden && !self.emulation.waitingForSaveRetry {
                 self.openMenu()
             }
         })

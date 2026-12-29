@@ -11,6 +11,7 @@ export type SettingsSectionId =
   | "bios"
   | "gameplay-defaults"
   | "controls"
+  | "touch-controls"
   | "achievements"
   | "cloud-saves"
   | "netplay"
@@ -46,7 +47,7 @@ export function settingsCategories(
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
     { id: "emulation", label: "Emulation", sections: [["cores", (!mobile && caps.coreDownload) || !noCoreChoice], ["bios", !mobile]] },
-    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile]] },
+    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile], ["touch-controls", mobile]] },
     {
       id: "online",
       label: "Online",

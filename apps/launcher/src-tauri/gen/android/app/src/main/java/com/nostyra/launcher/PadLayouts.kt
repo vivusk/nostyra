@@ -6,7 +6,7 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
     STICK_L("L3"), STICK_R("R3"),
     SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu"),
     SAVE_STATE("Quick save"), LOAD_STATE("Quick load"),
-    SCREEN_SIZE("Screen sizes"), MIC("Blow into the microphone", 14), HOME("Home", 15),
+    SCREEN_SIZE("Screen sizes"), REWIND("Rewind"), MIC("Blow into the microphone", 14), HOME("Home", 15),
     // Switches of an Atari 2600.
     COLOUR("Colour", 14), GRAY("B/W", 15),
     // The C buttons lie above the bits of a RetroPad; mobile_touch_controls.rs knows them.

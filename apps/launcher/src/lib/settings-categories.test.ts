@@ -54,19 +54,20 @@ test("Android shows only the sections backed by its launcher and game activity",
     [
       ["library", ["rom-folders", "artwork"]],
       ["emulation", ["cores"]],
+      ["gameplay", ["touch-controls"]],
       ["online", ["achievements", "cloud-saves"]],
       ["app", ["about"]],
     ],
   );
   assert.equal(resolveSettingsCategory("emulation", "online", categories), "emulation");
-  assert.equal(resolveSettingsCategory("gameplay", "online", categories), "online");
+  assert.equal(resolveSettingsCategory("gameplay", "online", categories), "gameplay");
 });
 
 test("a mobile app with one core per system has no Emulation category", () => {
   const categories = settingsCategories(desktop, true, true);
-  assert.deepEqual(categories.map((c) => c.id), ["library", "online", "app"]);
+  assert.deepEqual(categories.map((c) => c.id), ["library", "gameplay", "online", "app"]);
   assert.equal(resolveSettingsCategory("emulation", "online", categories), "online");
-  assert.equal(resolveSettingsCategory("emulation", "gameplay", categories), "library");
+  assert.equal(resolveSettingsCategory("emulation", "emulation", categories), "library");
 });
 
 test("Online with only netplay holds just netplay", () => {

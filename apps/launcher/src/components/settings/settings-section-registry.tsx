@@ -13,6 +13,7 @@ import { SettingsDataFolderSection } from "./settings-data-folder-section";
 import { SettingsNetplaySection } from "./settings-netplay-section";
 import { SettingsRomFoldersSection } from "./settings-rom-folders-section";
 import { SettingsUpdatesSection } from "./settings-updates-section";
+import { TouchControlsSection } from "./touch-controls-section";
 import { WebDataFolderSection } from "./web-data-folder-section";
 
 /** Desktop moves the data folder; web only explains where its data lives. */
@@ -28,6 +29,7 @@ export const SETTINGS_SECTIONS: Record<SettingsSectionId, { title: string; Compo
   bios: { title: "BIOS", Component: SettingsBiosSection },
   "gameplay-defaults": { title: "Gameplay defaults", Component: GameplayDefaultsSection },
   controls: { title: "Controls", Component: ControlsSection },
+  "touch-controls": { title: "Touch controls", Component: TouchControlsSection },
   achievements: { title: "RetroAchievements", Component: SettingsAchievementsSection },
   "cloud-saves": { title: "Cloud saves", Component: SettingsCloudSavesSection },
   netplay: { title: "Netplay", Component: SettingsNetplaySection },

@@ -20,7 +20,13 @@ internal class GameStates(private val preferences: SharedPreferences, private va
 
     private data class Frame(val pixels: IntArray, val width: Int, val height: Int)
 
-    private var frame: Frame? = null
+    @Volatile private var frame: Frame? = null
+    /** Width by height of the last picture. */
+    val frameAspect: Float? get() = frame?.let { it.width.toFloat() / it.height }
+
+    fun withLastFrame(show: (IntArray, Int, Int) -> Unit) {
+        frame?.let { show(it.pixels, it.width, it.height) }
+    }
     /** Per slot, named by the native side: two cores of a system keep their pictures apart. */
     @Volatile private var thumbnails: Map<Int, File> = emptyMap()
 

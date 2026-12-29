@@ -25,9 +25,14 @@ final class AnalogStickView: UIView {
     private let touchSlop: CGFloat = 10
     private let tapTimeout: TimeInterval = 0.25
 
+    /// Below 1 on the picture, and in the editor for a stick that the player has hidden.
+    var placeAlpha: CGFloat = 1 {
+        didSet { alpha = isAnalogEnabled ? placeAlpha : min(placeAlpha, 0.35) }
+    }
+
     var isAnalogEnabled: Bool = false {
         didSet {
-            alpha = isAnalogEnabled ? 1.0 : 0.35
+            alpha = isAnalogEnabled ? placeAlpha : 0.35
             isUserInteractionEnabled = isAnalogEnabled
             if !isAnalogEnabled {
                 reset()

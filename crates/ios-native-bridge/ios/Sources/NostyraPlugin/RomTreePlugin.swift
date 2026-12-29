@@ -152,6 +152,30 @@ extension NostyraPlugin: UIDocumentPickerDelegate {
         }
     }
 
+    private struct EditControlsArgs: Decodable {
+        let core: String
+        let systemLabel: String
+        let rewind: Bool
+    }
+
+    @objc func editControls(_ invoke: Invoke) {
+        guard let args = try? invoke.parseArgs(EditControlsArgs.self) else {
+            invoke.reject("Invalid control arguments.")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let parent = self.manager.viewController, parent.presentedViewController == nil else {
+                invoke.reject("Close the current dialog first.")
+                return
+            }
+            parent.present(
+                PadEditorViewController(core: args.core, systemLabel: args.systemLabel, rewinds: args.rewind),
+                animated: true
+            )
+            invoke.resolve([String: Bool]())
+        }
+    }
+
     @objc func startGame(_ invoke: Invoke) {
         let args: GameLaunchArgs
         do {

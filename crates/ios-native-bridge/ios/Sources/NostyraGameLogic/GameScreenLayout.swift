@@ -29,11 +29,22 @@ public struct GameScreenControlLayout: Equatable, Sendable {
     public let placement: Placement
     public let box: Box
     public let style: ControlStyleSpec
+    /// Where it lies without the player's changes.
+    public let defaultBox: Box
+    /// In the toolbar, where it needs no surface.
+    public let inToolbar: Bool
+    public let alpha: Float
 
-    public init(placement: Placement, box: Box, style: ControlStyleSpec) {
+    public init(
+        placement: Placement, box: Box, style: ControlStyleSpec,
+        defaultBox: Box? = nil, inToolbar: Bool = false, alpha: Float = 1
+    ) {
         self.placement = placement
         self.box = box
         self.style = style
+        self.defaultBox = defaultBox ?? box
+        self.inToolbar = inToolbar
+        self.alpha = alpha
     }
 }
 
@@ -43,6 +54,16 @@ public struct GameScreenLayout: Equatable, Sendable {
     public let below: Bool
     public let frame: ScreenFrame
     public let controls: [GameScreenControlLayout]
+    /// Those that the toolbar has without changes, also while a controller hides the others.
+    public let toolbarControls: [GameScreenControlLayout]
+    /// What can be moved stays in here, and the changes count from it.
+    public let window: Box
+    /// Without the player's changes.
+    public let defaultFrame: ScreenFrame
+    /// Which of the player's changes apply.
+    public let editsKey: String
+
+    public var allControls: [GameScreenControlLayout] { controls + toolbarControls }
 
     public static let textColor: UInt32 = 0xffe9eaf2
     public static let softTextColor: UInt32 = 0xffa8aac0
@@ -55,11 +76,16 @@ public struct GameScreenLayout: Equatable, Sendable {
         density: Float = 1,
         profile: PadProfile,
         view: ScreenView = .equal,
-        touchControlsHidden: Bool = false
+        touchControlsHidden: Bool = false,
+        rewindAvailable: Bool = false,
+        edits: PadEdits = PadEdits(),
+        editing: Bool = false
     ) -> GameScreenLayout {
         let portrait = height >= width
         let below = controlsBelow(kind: profile.kind, width: width, height: height)
         let dual = profile.kind == .ds
+        let window = contentBox(width: width, height: height, insets: safe)
+        let key = padEditsKey(kind: profile.kind, width: width, height: height, view: view)
         let frame: ScreenFrame
         if touchControlsHidden {
             let content = Box(
@@ -85,7 +111,13 @@ public struct GameScreenLayout: Equatable, Sendable {
             frame = ScreenFrame(
                 game: union(of: screens) ?? game, toolbar: toolbar, zones: [:], scale: 1, screens: screens
             )
-            return GameScreenLayout(portrait: portrait, below: below, frame: frame, controls: [])
+            let bar = toolbarLayouts(
+                frame: frame, density: density, kind: profile.kind, rewindAvailable: rewindAvailable, alter: { ($1, 1) }
+            )
+            return GameScreenLayout(
+                portrait: portrait, below: below, frame: frame, controls: [], toolbarControls: bar,
+                window: window, defaultFrame: frame, editsKey: key
+            )
         }
         if dual && below {
             frame = dualFrameAbovePad(
@@ -104,14 +136,72 @@ public struct GameScreenLayout: Equatable, Sendable {
         }
         let unit = frame.scale * density
         let placements = padLayout(kind: profile.kind, portrait: below, view: view)
-        let controls = placements.map { placement in
-            GameScreenControlLayout(
+        let edited = frame.withPicture(edits, in: window)
+        /// Nil: the player has hidden it.
+        func alter(_ control: PadControl, _ box: Box) -> (box: Box, alpha: Float)? {
+            let hidden = edits.hidden.contains(control)
+            if hidden && !editing { return nil }
+            let box = box.shifted(by: edits.moved[control] ?? .none, in: window)
+            // The game stays visible behind what now lies on it.
+            let onPicture = edits != PadEdits() && box.overlaps(edited.game)
+            return (box, hidden ? 0.3 : onPicture ? 0.6 : 1)
+        }
+        let controls = placements.compactMap { placement -> GameScreenControlLayout? in
+            let place = frame.placementBox(placement, density: density)
+            guard let shown = alter(placement.control, place) else { return nil }
+            return GameScreenControlLayout(
                 placement: placement,
-                box: frame.placementBox(placement, density: density),
-                style: styleSpec(for: placement, unit: unit, portrait: below, kind: profile.kind)
+                box: shown.box,
+                style: styleSpec(for: placement, unit: unit, portrait: below, kind: profile.kind),
+                defaultBox: place,
+                alpha: shown.alpha
             )
         }
-        return GameScreenLayout(portrait: portrait, below: below, frame: frame, controls: controls)
+        let bar = toolbarLayouts(
+            frame: frame, density: density, kind: profile.kind, rewindAvailable: rewindAvailable, alter: alter
+        )
+        return GameScreenLayout(
+            portrait: portrait, below: below, frame: edited, controls: controls, toolbarControls: bar,
+            window: window, defaultFrame: frame, editsKey: key
+        )
+    }
+
+    private static func toolbarLayouts(
+        frame: ScreenFrame, density: Float, kind: PadKind, rewindAvailable: Bool,
+        alter: (PadControl, Box) -> (box: Box, alpha: Float)?
+    ) -> [GameScreenControlLayout] {
+        guard let toolbar = frame.toolbar else { return [] }
+        return toolbarPlaces(kind: kind, toolbar: toolbar, density: density).compactMap { control, place in
+            guard control != .rewind || rewindAvailable, let shown = alter(control, place) else { return nil }
+            let placement = Zone.portrait.place(control, 0, 0, 44, 44)
+            return GameScreenControlLayout(
+                placement: placement,
+                box: shown.box,
+                style: ControlStyleSpec(
+                    shape: .rect, unit: density, hitPad: 0, fontSize: 16, labelColor: textColor, radius: 12
+                ),
+                defaultBox: place,
+                // One that left the toolbar needs a surface to be seen.
+                inToolbar: shown.box == place,
+                alpha: shown.alpha
+            )
+        }
+    }
+
+    /// The picture without its black bars. Two screens have none.
+    public func pictureOutline(aspect: Float) -> Box {
+        frame.screens.isEmpty ? frame.picture(aspect: aspect) : frame.game
+    }
+
+    /// Whether a picture of this shape is drawn larger at `scale` than with `edits`.
+    public func pictureGrows(to scale: Float, from edits: PadEdits, aspect: Float) -> Bool {
+        func width(_ edits: PadEdits) -> Float {
+            let frame = defaultFrame.withPicture(edits, in: window)
+            return frame.screens.isEmpty ? frame.picture(aspect: aspect).width : frame.game.width
+        }
+        var larger = edits
+        larger.pictureScale = scale
+        return width(larger) > width(edits) + 0.5
     }
 
     public static func styleSpec(

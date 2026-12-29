@@ -43,6 +43,9 @@ class StageFileArgs { lateinit var uri: String; var limit: Long = 32L * 1024 * 1
 @InvokeArg
 class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; lateinit var system: String; lateinit var save: String; lateinit var journal: String; lateinit var states: String; var patchNotice: String? = null; var systemLabel: String? = null; var rewind: Boolean = false; var resume: Boolean = false; var autoSave: Boolean = true }
 
+@InvokeArg
+class EditControlsArgs { lateinit var core: String; lateinit var systemLabel: String; var rewind: Boolean = false }
+
 /** Requests persistent, read-only access to a user-selected document tree. */
 @TauriPlugin
 class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
@@ -204,6 +207,18 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
             activity.startActivity(intent)
             invoke.resolve(JSObject())
         } catch (error: Exception) { invoke.reject("Could not open game") }
+    }
+
+    @Command
+    fun editControls(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(EditControlsArgs::class.java)
+            activity.startActivity(
+                Intent(activity, PadEditorActivity::class.java).putExtra("core", args.core)
+                    .putExtra("systemLabel", args.systemLabel).putExtra("rewind", args.rewind)
+            )
+            invoke.resolve(JSObject())
+        } catch (error: Exception) { invoke.reject("Could not open the controls") }
     }
 
     /** A fresh path in the staging folder, which is emptied when the app starts. */

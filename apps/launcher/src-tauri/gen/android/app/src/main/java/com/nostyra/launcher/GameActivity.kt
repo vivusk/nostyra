@@ -13,6 +13,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.window.OnBackInvokedDispatcher
 import android.view.WindowManager.LayoutParams
@@ -24,6 +25,8 @@ import java.util.concurrent.TimeUnit
 
 /** What a thread gets otherwise is little for our cores of the later consoles. */
 private const val STACK_BYTES = 8L * 1024 * 1024
+/** Preferences with the player's changes to the pads. */
+internal const val PAD_EDITS = "pad-edits"
 
 /** A Surface and audio track owned independently of the launcher WebView. */
 class GameActivity : Activity(), SurfaceHolder.Callback {
@@ -84,6 +87,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val rewind = GameRewind(::refreshRewindUi)
     private val motors by lazy { DeviceMotors(applicationContext) }
     private val rumble by lazy { GameRumble(motors) }
+    private var editor: PadEditor? = null
+    /** The game waits while its controls are edited. */
+    @Volatile private var editing = false
+    /** The surface is empty after another size, also while the game waits. */
+    @Volatile private var redraw = false
     private var fastForwardDownTime = 0L
     private var worker: Thread? = null
     private val menu = GameMenu()
@@ -143,6 +151,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             },
             nextView = ::showNextView,
             pen = { sessionOwner.buttons.pen },
+            editsStore = PadEditsStore(getSharedPreferences(PAD_EDITS, Context.MODE_PRIVATE)),
         )
         showSpeed()
         showRewind()
@@ -258,8 +267,30 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             toggleAnalog = ::toggleAnalog,
             toggleLid = { session.dualScreen.closed = !session.dualScreen.closed },
             chooseGrip = { wiiGrip.chosen = it },
+            editControls = ::openEditor,
             exit = { session.commands.offer(Command(Action.EXIT)) },
         ), onClosing = ::showChosenGrip)
+    }
+
+    private fun openEditor() {
+        // The menu may have chosen another pad.
+        showChosenGrip()
+        val session = sessionOwner
+        session.editing = true
+        screen.editing = true
+        val aspect = { profile.displayAspect ?: session.states.frameAspect ?: GAME_ASPECT }
+        editor = PadEditor(this, screen, aspect, ::closeEditor).also {
+            addContentView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun closeEditor() {
+        val open = editor ?: return
+        editor = null
+        (open.parent as? ViewGroup)?.removeView(open)
+        screen.editing = false
+        openMenu()
+        sessionOwner.editing = false
     }
 
     private fun queueState(action: Action) {
@@ -316,7 +347,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         }
                     }
                 }
-                if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking) {
+                if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking || editing) {
                     rumble.stop()
                     frameClock.reset()
                     presenter.discard()
@@ -324,6 +355,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     GameSession.nativeAchievementNotice()?.let { showError(it) }
                     if (playing) { audio.pause(); audio.flush(); playing = false }
                     Thread.sleep(30)
+                    if (redraw && visible && surfaceReady) {
+                        redraw = false
+                        states.withLastFrame { pixels, width, height ->
+                            presenter.submit(
+                                surface.holder, pixels, width, height, fillHeight = false,
+                                displayAspect = displayAspect, screens = currentActivity?.screens.orEmpty(),
+                            )
+                        }
+                        // Taken before the next round discards it.
+                        Thread.sleep(30)
+                    }
                     continue
                 }
                 val rewinding = rewind.active
@@ -459,6 +501,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         super.onPause()
     }
     override fun onDestroy() {
+        if (editor != null) sessionOwner.editing = false
         sessionOwner.menu.dismiss(this)
         sessionOwner.states.dismissPicker(this)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)
@@ -467,7 +510,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
     @Deprecated("Android 12L and older; newer versions use the OnBackInvokedCallback from onCreate")
     override fun onBackPressed() { requestExit() }
-    private fun requestExit() { sessionOwner.commands.offer(Command(Action.EXIT)) }
+    private fun requestExit() {
+        if (editor != null) closeEditor() else sessionOwner.commands.offer(Command(Action.EXIT))
+    }
     override fun surfaceCreated(holder: SurfaceHolder) {
         val session = sessionOwner
         session.surface = surface
@@ -477,6 +522,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val session = sessionOwner
         session.surface = surface
         session.surfaceReady = true
+        session.redraw = true
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         val session = sessionOwner

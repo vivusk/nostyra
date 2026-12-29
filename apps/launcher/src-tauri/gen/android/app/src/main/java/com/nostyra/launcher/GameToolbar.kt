@@ -7,18 +7,15 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
+/** What stands at the left of the row below the picture. Its buttons are controls of the pad. */
 internal class GameToolbar(
     context: Context,
     private val profile: PadProfile,
-    save: () -> Unit,
-    load: () -> Unit,
     toggleAnalog: () -> Unit,
-    onRewind: (Boolean) -> Unit,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
@@ -33,17 +30,6 @@ internal class GameToolbar(
         setPadding(dp(12), 0, dp(12), 0)
         setOnClickListener { toggleAnalog() }
     } else null
-
-    private val rewindButton = PadButtonView(
-        context, "Rewind", profile.accent, R.drawable.ic_game_rewind,
-    ) { event ->
-        onRewind(event.actionMasked == MotionEvent.ACTION_DOWN)
-    }.apply {
-        style(PadShape.RECT, density, radius = 12f, toolbar = true)
-        visibility = GONE
-    }
-
-    private val saveButton = action("Quick save", R.drawable.ic_game_save, save)
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -62,9 +48,6 @@ internal class GameToolbar(
         }
         showAnalog(false)
         addView(chipSpace, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        addView(rewindButton, actionParams())
-        addView(saveButton, actionParams())
-        addView(action("Quick load", R.drawable.ic_game_load, load), actionParams())
     }
 
     fun showAnalog(enabled: Boolean) {
@@ -77,23 +60,6 @@ internal class GameToolbar(
             setStroke(dp(1), if (enabled) color else PadStyle.BORDER)
         }
     }
-
-    fun showRewind(available: Boolean, held: Boolean) {
-        rewindButton.visibility = if (available) VISIBLE else GONE
-        rewindButton.active = held
-    }
-
-    /** First: before saving and loading, else at the end. */
-    fun addAction(button: PadButtonView, first: Boolean) =
-        addView(button, if (first) indexOfChild(saveButton) else childCount, actionParams())
-
-    private fun actionParams() = LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(2) }
-
-    private fun action(label: String, icon: Int, click: () -> Unit) =
-        PadButtonView(context, label, PadStyle.ICON, icon).apply {
-            style(PadShape.RECT, density, radius = 12f, toolbar = true)
-            setOnClickListener { click() }
-        }
 }
 
 private class SystemChip(context: Context, label: String, accent: Int) : TextView(context) {

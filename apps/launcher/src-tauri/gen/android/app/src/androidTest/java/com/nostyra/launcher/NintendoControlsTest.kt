@@ -201,7 +201,9 @@ class NintendoControlsTest {
         val pad = Pad("nostyra_nds")
         val toolbar = pad.screen.children.filterIsInstance<GameToolbar>().single()
         val labels = listOf(PadControl.SCREEN_SIZE.label, PadControl.MIC.label, "Menu")
-        fun inToolbar() = toolbar.children.mapNotNull { it.contentDescription?.toString() }.filter { it in labels }.toList()
+        fun inToolbar() = labels.filter {
+            toolbar.visibility == View.VISIBLE && pad.screen.control(it).run { top >= toolbar.top - 1 && bottom <= toolbar.bottom + 1 }
+        }
         for ((width, height) in displays + displays) {
             pad.show(width, height, ScreenView.EQUAL)
             val below = controlsBelow(PadKind.DS, width, height)

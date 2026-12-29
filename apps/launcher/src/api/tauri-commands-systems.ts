@@ -25,6 +25,8 @@ export interface LibrarySystem {
 
 export const systemCommands = {
   getSystems: () => invoke<SystemView[]>("get_systems"),
+  /** Phones and tablets: opens the editor of the system's touch controls over the launcher. */
+  editMobileControls: (systemId: string) => invoke<void>("edit_mobile_controls", { systemId }),
   getLibrarySystems: () => invoke<LibrarySystem[]>("get_library_systems"),
 };
 

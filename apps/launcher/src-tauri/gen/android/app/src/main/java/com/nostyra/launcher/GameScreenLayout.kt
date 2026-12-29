@@ -14,7 +14,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 /** How the game screen is arranged. [below]: the controls are under the picture. */
-private data class Arrangement(val portrait: Boolean, val below: Boolean, val view: ScreenView)
+private data class Arrangement(val portrait: Boolean, val below: Boolean, val view: ScreenView, val tablet: Boolean)
+
+/** Of a control that lies on the picture, or that the player has hidden, in the editor. */
+private const val ON_PICTURE_ALPHA = .6f
+private const val HIDDEN_ALPHA = .3f
+private const val STICK_OFF_ALPHA = .35f
 
 internal class GameScreenLayout(
     context: Context,
@@ -33,19 +38,20 @@ internal class GameScreenLayout(
     private val onRearranged: () -> Unit = {},
     nextView: () -> Unit = {},
     pen: () -> GamePen = { GamePen() },
+    /** Null: nothing can be changed. */
+    private val editsStore: PadEditsStore? = null,
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
     /** Only the PS1 has a switch for its sticks. */
     private val sticksSwitch = profile.kind == PadKind.PS1
-    /** The rails have every control of a pad. */
+    /** The rails have every control of a pad, but for those in the toolbar. */
     private val controls = padLayout(profile.kind, portrait = false).map { it.control }
-    private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog, onRewind)
+    private val toolbar = GameToolbar(context, profile, toggleAnalog)
     private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
         .apply { setOnClickListener { menu() } }
     private val speedButton = PadButtonView(
         context, "Fast-forward, off", profile.accent, R.drawable.ic_game_fast_forward, fastForward,
     )
-    // Landscape has no toolbar, so quick save and load sit in the rails instead.
     private val saveButton = PadButtonView(context, "Quick save", profile.accent, R.drawable.ic_game_save)
         .apply { setOnClickListener { saveState() } }
     private val loadButton = PadButtonView(context, "Quick load", profile.accent, R.drawable.ic_game_load)
@@ -53,6 +59,10 @@ internal class GameScreenLayout(
     private val sizeButton = PadButtonView(
         context, PadControl.SCREEN_SIZE.label, profile.accent, R.drawable.ic_game_screens,
     ).apply { setOnClickListener { nextView() } }
+    private val rewindButton = PadButtonView(context, PadControl.REWIND.label, profile.accent, R.drawable.ic_game_rewind) {
+        onRewind(it.actionMasked == MotionEvent.ACTION_DOWN)
+    }
+    private var rewindAvailable = false
     private val dpad = DpadView(context, split = profile.kind.looksLikePlayStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
@@ -64,12 +74,8 @@ internal class GameScreenLayout(
     }.toMap() + mapOf(
         PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton,
         PadControl.SAVE_STATE to saveButton, PadControl.LOAD_STATE to loadButton,
-        PadControl.SCREEN_SIZE to sizeButton,
-    )
-    /** In the toolbar if there is one, else in the rails. */
-    private val barButtons = if (profile.kind == PadKind.DS) {
-        listOf(sizeButton, padButtons.getValue(PadControl.MIC), menuButton)
-    } else listOf(menuButton)
+        PadControl.REWIND to rewindButton,
+    ) + if (profile.kind == PadKind.DS) mapOf(PadControl.SCREEN_SIZE to sizeButton) else emptyMap()
     /** Over the lower screen of a Nintendo DS, or over the picture that a Wii Remote points at. */
     private val penView = when {
         profile.kind == PadKind.DS -> PenView(context, "Touch screen", PEN_WIDTH, PEN_HEIGHT, pen)
@@ -86,13 +92,39 @@ internal class GameScreenLayout(
             labelColor = if (label == "C") YELLOW else PadStyle.ARROW,
         ).apply { isEnabled = !sticksSwitch }
     }
-    private var arrangement = Arrangement(portrait = true, below = true, ScreenView.EQUAL)
+    private var arrangement = Arrangement(portrait = true, below = true, ScreenView.EQUAL, tablet = false)
     val portrait get() = arrangement.portrait
     private var placements = padLayout(profile.kind, portrait = true)
     /** Where the two screens of a picture go in [surface], in its pixels; empty: one screen. */
     @Volatile var screens: List<RectF> = emptyList()
         private set
     private var lastInsets: WindowInsetsCompat? = null
+    /** Where the player's changes to this pad are kept, as it is shown now. */
+    val editsKey get() = arrangement.run { padEditsKey(profile.kind, below, tablet, view) }
+    var edits = PadEdits()
+        set(value) {
+            field = value
+            showControls()
+            requestLayout()
+        }
+    /** Hidden controls show, too. */
+    var editing = false
+        set(value) {
+            field = value
+            showControls()
+        }
+    /** What can be moved, and what the changes count from. In pixels of this view. */
+    var window = Box.ZERO
+        private set
+    var pictureArea = Box.ZERO
+        private set
+    var defaultPicture = Box.ZERO
+        private set
+    private var defaultScreens: List<Box> = emptyList()
+    var boxes: Map<PadControl, Box> = emptyMap()
+        private set
+    var defaultBoxes: Map<PadControl, Box> = emptyMap()
+        private set
     private val childBounds = mutableMapOf<View, Box>()
 
     init {
@@ -101,11 +133,10 @@ internal class GameScreenLayout(
         addView(surface)
         penView?.let { addView(it) }
         addView(toolbar)
-        barButtons.forEach { it.toToolbar() }
         addView(dpad)
         sticks.values.forEach { addView(it) }
-        padButtons.values.filter { it !in barButtons && it !== sizeButton }.forEach { addView(it) }
-        showRailStateButtons()
+        padButtons.values.forEach { addView(it) }
+        loadEdits()
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             if (lastInsets != insets) {
                 lastInsets = insets
@@ -123,34 +154,70 @@ internal class GameScreenLayout(
     private fun arrangeFor(width: Int, height: Int) {
         val portrait = width <= height
         val below = controlsBelow(profile.kind, width, height)
-        val next = Arrangement(portrait, below, chosenView(portrait))
+        val next = Arrangement(portrait, below, chosenView(portrait), isTablet(width, height, density))
         if (arrangement == next) return
         cancelTouches()
         if (arrangement.below != below) {
             dpad.showLandscape(!below)
             sticks.values.forEach { it.showLandscape(!below) }
             toolbar.visibility = if (below) VISIBLE else GONE
-            for (button in barButtons) {
-                (button.parent as ViewGroup).removeView(button)
-                if (below) button.toToolbar() else addView(button)
-            }
         }
         arrangement = next
         placements = padLayout(profile.kind, below, next.view)
-        showRailStateButtons()
-        requestLayout()
+        loadEdits()
         onRearranged()
     }
 
-    private fun PadButtonView.toToolbar() {
-        style(PadShape.RECT, density, radius = 12f, toolbar = true)
-        toolbar.addAction(this, first = this !== menuButton)
+    fun saveEdits() = editsStore?.set(editsKey, edits)
+
+    fun nameOf(control: PadControl): String = when (control) {
+        PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control).contentDescription.toString()
+        else -> control.spokenLabel(profile.kind)
     }
 
-    private fun showRailStateButtons() {
-        val visibility = if (arrangement.below) GONE else VISIBLE
-        saveButton.visibility = visibility
-        loadButton.visibility = visibility
+    /** Whether a picture of this shape is drawn larger at [scale] than now. */
+    fun pictureGrows(scale: Float, aspect: Float): Boolean {
+        val unchanged = ScreenFrame(defaultPicture, null, emptyMap(), 1f, screens = defaultScreens)
+        fun width(edits: PadEdits) = unchanged.withPicture(edits, window).game.let {
+            if (defaultScreens.isEmpty()) pictureBox(it, aspect).width else it.width
+        }
+        return width(edits.copy(pictureScale = scale)) > width(edits) + .5f
+    }
+
+    private fun loadEdits() {
+        edits = editsStore?.get(editsKey) ?: PadEdits()
+    }
+
+    /** What the pad has as it is arranged now, hidden or not. */
+    private fun shownControls() = placements.map { it.control }.toSet() +
+        (if (arrangement.below) toolbarControls(profile.kind) else emptyList()) -
+        (if (rewindAvailable) emptySet() else setOf(PadControl.REWIND))
+
+    private fun viewOf(control: PadControl): View = when (control) {
+        PadControl.DPAD -> dpad
+        PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control)
+        else -> padButtons.getValue(control)
+    }
+
+    private fun showControls() {
+        val shown = shownControls()
+        for (control in listOf(PadControl.DPAD) + sticks.keys + padButtons.keys) {
+            val view = viewOf(control)
+            val hidden = control in edits.hidden
+            view.visibility = if (control in shown && (editing || !hidden)) VISIBLE else GONE
+            showAlpha(control)
+        }
+    }
+
+    private fun showAlpha(control: PadControl) {
+        val view = viewOf(control)
+        view.alpha = when {
+            control in edits.hidden -> HIDDEN_ALPHA
+            view is AnalogStickView && !view.isEnabled -> STICK_OFF_ALPHA
+            // The game stays visible behind what now lies on it.
+            edits != PadEdits() && boxes[control]?.overlaps(pictureArea) == true -> ON_PICTURE_ALPHA
+            else -> 1f
+        }
     }
 
     fun cancelTouches() {
@@ -174,10 +241,19 @@ internal class GameScreenLayout(
 
     fun showAnalog(on: Boolean) {
         toolbar.showAnalog(on)
-        if (sticksSwitch) sticks.values.forEach { it.isEnabled = on }
+        if (sticksSwitch) sticks.forEach { (control, stick) ->
+            stick.isEnabled = on
+            showAlpha(control)
+        }
     }
 
-    fun showRewind(available: Boolean, held: Boolean) = toolbar.showRewind(available, held)
+    fun showRewind(available: Boolean, held: Boolean) {
+        rewindButton.active = held
+        if (rewindAvailable == available) return
+        rewindAvailable = available
+        showControls()
+        requestLayout()
+    }
 
     fun showFastForward(on: Boolean) {
         speedButton.active = on
@@ -192,17 +268,23 @@ internal class GameScreenLayout(
         val safe = lastInsets?.getInsets(safeTypes)?.asBox() ?: Box.ZERO
         val dual = profile.kind == PadKind.DS
         val view = arrangement.view
-        val frame = if (arrangement.below) {
+        val used = if (arrangement.below) safe else
+            lastInsets?.getInsets(WindowInsetsCompat.Type.systemBars())?.asBox() ?: Box.ZERO
+        window = contentBox(width, height, used)
+        val unchanged = if (arrangement.below) {
             if (dual) dualFrameAbovePad(width, height, safe, density, view, beside = !arrangement.portrait)
             else portraitFrame(width, height, safe, density, fitPad = profile.kind.fitsLowWindows)
         } else {
             // A landscape cutout is a small hole at the side edge, where no control sits, so
             // only the system bars count: the game stays centered on the screen.
-            val bars = lastInsets?.getInsets(WindowInsetsCompat.Type.systemBars())?.asBox() ?: Box.ZERO
             val gestures = lastInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.asBox()
-            if (dual) dualRailFrame(width, height, bars, density, view, gestures ?: bars)
-            else landscapeFrame(width, height, bars, density, gestures ?: bars)
+            if (dual) dualRailFrame(width, height, used, density, view, gestures ?: used)
+            else landscapeFrame(width, height, used, density, gestures ?: used)
         }
+        defaultPicture = unchanged.game
+        defaultScreens = unchanged.screens
+        val frame = unchanged.withPicture(edits, window)
+        pictureArea = frame.game
         childBounds.clear()
         measureChildAt(surface, frame.game)
         screens = frame.screens.map { it.inside(frame.game) }
@@ -211,15 +293,21 @@ internal class GameScreenLayout(
         }
         frame.toolbar?.let { measureChildAt(toolbar, it) }
         val unit = frame.scale * density
+        val bar = frame.toolbar?.let { toolbarBoxes(profile.kind, it, density) }.orEmpty()
+        val shown = shownControls()
+        defaultBoxes = (placements.associate { it.control to frame.placementBox(it, density) } + bar).filterKeys { it in shown }
+        boxes = defaultBoxes.mapValues { (control, box) -> box.shifted(edits.moved[control] ?: Shift.NONE, window) }
         for (placement in placements) {
-            val control = placement.control
-            val view = when (control) {
-                PadControl.DPAD -> dpad
-                PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control)
-                else -> padButtons.getValue(control)
-            }
-            if (view is PadButtonView) styleControl(view, placement, unit)
-            measureChildAt(view, frame.placementBox(placement, density))
+            (viewOf(placement.control) as? PadButtonView)?.let { styleControl(it, placement, unit) }
+        }
+        for (control in bar.keys) {
+            // One that left the toolbar needs a surface to be seen.
+            val inPlace = (edits.moved[control] ?: Shift.NONE) == Shift.NONE
+            (viewOf(control) as PadButtonView).style(PadShape.RECT, density, radius = 12f, toolbar = inPlace)
+        }
+        for ((control, box) in boxes) {
+            measureChildAt(viewOf(control), box)
+            showAlpha(control)
         }
         setMeasuredDimension(width, height)
     }

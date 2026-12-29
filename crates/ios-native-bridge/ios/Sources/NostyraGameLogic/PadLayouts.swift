@@ -1,6 +1,6 @@
 import Foundation
 
-public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
+public enum PadControl: String, CaseIterable, Equatable, Hashable, Sendable {
     case l
     case r
     case l2
@@ -19,6 +19,7 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
     case saveState
     case loadState
     case screenSize
+    case rewind
     case mic
     case cUp
     case cDown
@@ -50,6 +51,7 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .saveState: return "Quick save"
         case .loadState: return "Quick load"
         case .screenSize: return "Screen sizes"
+        case .rewind: return "Rewind"
         case .mic: return "Blow into the microphone"
         case .cUp: return "C up"
         case .cDown: return "C down"

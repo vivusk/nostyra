@@ -62,12 +62,12 @@ class GameControlsTest {
                 screen.layoutAt(width, height)
                 assertTrue(kotlin.math.abs(surface.width - surface.height * 4f / 3f) <= 1.4f)
                 assertTrue(toolbar.top >= surface.bottom)
-                val pad = screen.children.filter { it !== surface && it !== toolbar && it.visibility == View.VISIBLE }
+                val bar = listOf("Quick save", "Quick load", "Menu").map(screen::control)
+                assertTrue(bar.all { it.top >= toolbar.top - 1 && it.bottom <= toolbar.bottom + 1 })
+                val pad = screen.children.filter { it !== surface && it !== toolbar && it !in bar && it.visibility == View.VISIBLE }
                 assertTrue(pad.all { it.top >= toolbar.bottom })
             }
-            toolbar.children.single { it.contentDescription == "Quick save" }.performClick()
-            toolbar.children.single { it.contentDescription == "Quick load" }.performClick()
-            toolbar.children.single { it.contentDescription == "Menu" }.performClick()
+            for (label in listOf("Quick save", "Quick load", "Menu")) screen.control(label).performClick()
             assertEquals(listOf("save", "load", "menu"), actions)
             assertTrue(fast !is TextView)
             screen.layoutAt(844, 390)

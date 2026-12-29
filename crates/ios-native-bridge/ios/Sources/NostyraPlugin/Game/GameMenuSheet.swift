@@ -27,7 +27,7 @@ final class GameMenuSheetViewController: UIViewController {
     private let speedSegment = UISegmentedControl(items: PlaybackSpeed.selectable.map(\.label))
     private let analogSwitch = UISwitch()
     private let lidSwitch = UISwitch()
-    private let gripRow = GameMenuGripRow()
+    private let gripRow = GameMenuDetailRow(title: "Controls")
     private var analogRowView: UIView?
 
     init(state: GameMenuState, actions: GameMenuActions) {
@@ -114,6 +114,12 @@ final class GameMenuSheetViewController: UIViewController {
         if state.grip != nil {
             gripRow.addTarget(self, action: #selector(handleNextGrip), for: .touchUpInside)
             stack.addArrangedSubview(gripRow)
+        }
+        if state.controlsEditable {
+            let row = GameMenuDetailRow(title: "Edit controls")
+            row.show(detail: "Move or hide buttons, resize the picture")
+            row.addTarget(self, action: #selector(handleEditControls), for: .touchUpInside)
+            stack.addArrangedSubview(row)
         }
         stack.addArrangedSubview(buildSpeedSection())
         if state.benchmarkAvailable {
@@ -498,7 +504,7 @@ final class GameMenuSheetViewController: UIViewController {
             lidSwitch.isOn = closed
         }
         if let grip = state.grip {
-            gripRow.show(grip)
+            gripRow.show(detail: grip.detail, value: grip.name)
         }
     }
 
@@ -547,6 +553,13 @@ final class GameMenuSheetViewController: UIViewController {
         didInvokeTerminalAction = true
         dismiss(animated: true) { [actions] in
             actions.pickSlot()
+        }
+    }
+
+    @objc private func handleEditControls() {
+        didInvokeTerminalAction = true
+        dismiss(animated: true) { [actions] in
+            actions.editControls()
         }
     }
 

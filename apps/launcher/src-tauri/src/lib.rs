@@ -74,6 +74,7 @@ mod metadata_self_heal;
 mod mobile_account_saves;
 #[cfg(mobile)]
 mod mobile_achievements;
+mod mobile_controls_editor;
 #[cfg(any(target_os = "android", test))]
 mod mobile_core_change_backup;
 #[cfg(any(mobile, test))]

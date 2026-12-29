@@ -21,6 +21,7 @@
 		11EC6226D9C2828D93B9DEAB /* snes9x_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 312F4F339665DEC1542ED13C /* snes9x_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		12E13EE1B7E8BE939B3050DC /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7727AAB928092A556338742C /* GameController.framework */; };
 		1323C31342DC8FD8DD340A94 /* handy_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 42FD21E45359AC7736D952A4 /* handy_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		14BEBC164D108CFE112767FC /* GameMenuDetailRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F39C192D7EE3483E00C5C77 /* GameMenuDetailRow.swift */; };
 		1666415D57E217CF9421E807 /* GameWiiRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164CF9F9E151D0F27A22D2B5 /* GameWiiRemote.swift */; };
 		17037AC3210424663E059A6A /* SyncBookmarkStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03388BA0EDF6D463C58F1111 /* SyncBookmarkStoreTests.swift */; };
 		180D6AA77EAD1D52B09A98B0 /* GameControllerInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C6678749C42C0F9A3C351DC /* GameControllerInput.swift */; };
@@ -48,9 +49,11 @@
 		3B1C1AD19D210CC2F7FF0BF8 /* DualScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EC1FD0631723D008C27EA3 /* DualScreenGeometry.swift */; };
 		3C15ECBC29F24F8B0A8F5F00 /* mgba_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 9BB5C40B5AA3A4ABA6EDA8C1 /* mgba_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		3D89C1A2AE7D9B3306BB1266 /* GameAudioRingBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3674212851BBFE3E8DC2C53F /* GameAudioRingBuffer.swift */; };
+		3E0F182B2005F94D6A7C6F6D /* PadEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0CE26396E29A19A98F79F39 /* PadEditorView.swift */; };
 		3F2748757B39CFEC8DF01747 /* GamePen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FE2539701A9AE52097080FD /* GamePen.swift */; };
 		3FEAAAFF0079D07123873C6A /* nostyra-test.sg in Resources */ = {isa = PBXBuildFile; fileRef = DBAB225C1E78A605AF6BB786 /* nostyra-test.sg */; };
 		419C773DF1685BF6BCDA57B7 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 1C36D0BC9952FF6ACE0BFBAF /* assets */; };
+		43E417793AC81CEDDA444B29 /* PadEditorSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60479A704FB51104966F30CC /* PadEditorSettingsTests.swift */; };
 		44C4DF40F8DFF5D3580F48E7 /* LegacySegaSavesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C238200883354672115B402A /* LegacySegaSavesTests.swift */; };
 		4A1A57DB51FAEA8B802EBC1D /* PadProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D12DB35E02AC77E4E06357C /* PadProfile.swift */; };
 		4C370E7A3CB2FEDD416FC95E /* DriveTokenKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B7A4AFBF253E18429E77312 /* DriveTokenKeychainTests.swift */; };
@@ -74,6 +77,7 @@
 		644122800BCD9DB2AA1CA193 /* PadButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64C9639B973F70C8C308DE9D /* PadButtons.swift */; };
 		65699C324F123B0EC0257886 /* nostyra-test-dc (Track 2).raw in Resources */ = {isa = PBXBuildFile; fileRef = 5B3375E448FC280D3F2ABA40 /* nostyra-test-dc (Track 2).raw */; };
 		6C4046EABB7301BC05858A58 /* PadLayoutsPsp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9280B10B889519EC3640038E /* PadLayoutsPsp.swift */; };
+		6CC4B7696CAC8C3130DDB8BC /* PadEditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069F464AA66E2B3DFF58214D /* PadEditorViewController.swift */; };
 		6E9067B815342E6FC0A9FED2 /* achievements in Resources */ = {isa = PBXBuildFile; fileRef = FB1779A842C0D8BC264B06FF /* achievements */; };
 		6EBF5AE5BE73D9B6C7B4DD85 /* PadLayoutsGameCube.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEA740B809E21418AE035E73 /* PadLayoutsGameCube.swift */; };
 		72278B7725797B79F0AEB498 /* nostyra-test-wii.dol in Resources */ = {isa = PBXBuildFile; fileRef = 45A3272C84276E9EAD30C701 /* nostyra-test-wii.dol */; };
@@ -97,8 +101,10 @@
 		84DB8854CBB24D353D2364E9 /* OwnPlayStationCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0DD34C43B74C9AC199E948B /* OwnPlayStationCoreTests.swift */; };
 		862F41F5BD26C4CA5DD974EF /* nostyra_gamecube_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F6800CD8583EFA28DB1093E4 /* nostyra_gamecube_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		86511953226561824D4CCEAD /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1611CC34507BA02242135F9C /* MetalKit.framework */; };
+		872555BC5AA27ACDCF9E9D53 /* PadLayoutsSimple.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1260F99133C0A14645A334CB /* PadLayoutsSimple.swift */; };
 		88EAA8AE902374A302A98152 /* GameLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BCA315E3E6E612D1505A287 /* GameLifecycleTests.swift */; };
 		895D842D8848D178A31EB855 /* LatestFrameSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72147A96A2DC6F5C42E78F51 /* LatestFrameSlot.swift */; };
+		8B0DFF2301E841BB098D4F43 /* PadEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C25581E0654E7CAEAD92079 /* PadEditorTests.swift */; };
 		90385A1EBF347F149C7E3A72 /* nostyra-test.z64 in Resources */ = {isa = PBXBuildFile; fileRef = 6AF9DF1CA95764F3DF8A4E2E /* nostyra-test.z64 */; };
 		945B1414AFD36F8E5FE8FE1F /* nostyra_atari_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 330989C00D0E5847B211C0FA /* nostyra_atari_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		9D36367673098E3E99C8B59D /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = E7EEC8E5FDAF58238FCD36B5 /* libapp.a */; };
@@ -113,7 +119,6 @@
 		A6A10A353728D81160E350AE /* nostyra_nds_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = D1A8D3BDCEFBC6D549007833 /* nostyra_nds_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A7E56C85C2D89750D3525A36 /* GameScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10140C2DE8E5200F93359623 /* GameScreenTests.swift */; };
 		AB2207954A2CE629ADE78C25 /* nostyra-test-dc (Track 1).bin in Resources */ = {isa = PBXBuildFile; fileRef = BE07401B134B266C24787AAF /* nostyra-test-dc (Track 1).bin */; };
-		AC5B693684CAB6BC96B29406 /* GameMenuGripRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08AAC78C4C3FCAD0000FC0FD /* GameMenuGripRow.swift */; };
 		AD448E5E8C5B0F1328C06633 /* GameEmulationThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 734413B1A773AD5A3C05938F /* GameEmulationThread.swift */; };
 		AD97A81851663578CA9D6327 /* stella_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = C9C75281C07B38A0D0BB1FB4 /* stella_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		ADCA29E28AC7C74607DD2BB2 /* PadLayoutsNintendo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111785ACFBC21E8BD281C908 /* PadLayoutsNintendo.swift */; };
@@ -150,6 +155,7 @@
 		E8F2A7DB1055E8BACF0F49F4 /* GameStateCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76A9B23F856F8094C640ACB /* GameStateCommands.swift */; };
 		EB9DFC3A4CE1B9E7FE54851E /* nostyra-test-ps2.iso in Resources */ = {isa = PBXBuildFile; fileRef = 098C987A4A97BF07DD48DDDA /* nostyra-test-ps2.iso */; };
 		EE0D5AE28214593B620FE2B2 /* GameDualScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DCAC85A232DBFD0969AA662 /* GameDualScreen.swift */; };
+		EE6F6DB644A0F357AE2822B5 /* PadEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D28D3B66A55279E406F802 /* PadEdits.swift */; };
 		F3866CE36A92A5E43C5475F2 /* gearsystem-sms.srm in Resources */ = {isa = PBXBuildFile; fileRef = 4E0EACEEC1BCF9AACBD175A2 /* gearsystem-sms.srm */; };
 		F632ECA41AEE582605B689A0 /* GameScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F8246ABE6029BDB7C62471B /* GameScreenGeometry.swift */; };
 		F77C2B717DD946D76B955354 /* PadLayoutsDreamcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */; };
@@ -209,9 +215,9 @@
 		053D0140B5352963335A930C /* nostyra_dreamcast_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nostyra_dreamcast_libretro.xcframework; path = "cores-build/nostyra_dreamcast_libretro.xcframework"; sourceTree = "<group>"; };
 		0567382CF24A951056CDA13E /* memory_card_import.rs */ = {isa = PBXFileReference; path = memory_card_import.rs; sourceTree = "<group>"; };
 		05A26AD96A0033FD89267305 /* nostyra_gba_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nostyra_gba_libretro.xcframework; path = "cores-build/nostyra_gba_libretro.xcframework"; sourceTree = "<group>"; };
+		069F464AA66E2B3DFF58214D /* PadEditorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditorViewController.swift; sourceTree = "<group>"; };
 		07A28634EB787151E2BDBC14 /* gamepad_capture_filter.rs */ = {isa = PBXFileReference; path = gamepad_capture_filter.rs; sourceTree = "<group>"; };
 		083979BD482622A3DB7DC237 /* nostyra-test.gba */ = {isa = PBXFileReference; path = "nostyra-test.gba"; sourceTree = "<group>"; };
-		08AAC78C4C3FCAD0000FC0FD /* GameMenuGripRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameMenuGripRow.swift; sourceTree = "<group>"; };
 		098C987A4A97BF07DD48DDDA /* nostyra-test-ps2.iso */ = {isa = PBXFileReference; path = "nostyra-test-ps2.iso"; sourceTree = "<group>"; };
 		09FA4A4FEC00761F3592221A /* GameMetalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameMetalView.swift; sourceTree = "<group>"; };
 		0B57640FE97BCE74B89C491F /* mobile_save_owner_tests.rs */ = {isa = PBXFileReference; path = mobile_save_owner_tests.rs; sourceTree = "<group>"; };
@@ -223,6 +229,7 @@
 		10C3217C65FC431CE63AF2EA /* system_catalog_commands.rs */ = {isa = PBXFileReference; path = system_catalog_commands.rs; sourceTree = "<group>"; };
 		111785ACFBC21E8BD281C908 /* PadLayoutsNintendo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayoutsNintendo.swift; sourceTree = "<group>"; };
 		112D2FE169C698E162B58222 /* netplay_guest_core_tests.rs */ = {isa = PBXFileReference; path = netplay_guest_core_tests.rs; sourceTree = "<group>"; };
+		1260F99133C0A14645A334CB /* PadLayoutsSimple.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayoutsSimple.swift; sourceTree = "<group>"; };
 		1278B48701AC3A8E2D1C05B0 /* cloud_sync_jobs.rs */ = {isa = PBXFileReference; path = cloud_sync_jobs.rs; sourceTree = "<group>"; };
 		1288BDFA5C7F00F355B023E7 /* cloud_game_sync.rs */ = {isa = PBXFileReference; path = cloud_game_sync.rs; sourceTree = "<group>"; };
 		133510F6BD2CCDAD93788261 /* netplay_room_flow_tests.rs */ = {isa = PBXFileReference; path = netplay_room_flow_tests.rs; sourceTree = "<group>"; };
@@ -331,6 +338,7 @@
 		51DB97F70473276EDA91EBAC /* cloud_game_result.rs */ = {isa = PBXFileReference; path = cloud_game_result.rs; sourceTree = "<group>"; };
 		53816881F81150B37A83E18B /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
 		54A7CEBF8F4325F910B7E145 /* mobile_save_pair.rs */ = {isa = PBXFileReference; path = mobile_save_pair.rs; sourceTree = "<group>"; };
+		54AFCB3C8C9283FAEE53A528 /* mobile_controls_editor.rs */ = {isa = PBXFileReference; path = mobile_controls_editor.rs; sourceTree = "<group>"; };
 		55B50C1A735CBA6B5BBCDD00 /* PadButtonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadButtonView.swift; sourceTree = "<group>"; };
 		56A730F01998881DEC922D5B /* app_events.rs */ = {isa = PBXFileReference; path = app_events.rs; sourceTree = "<group>"; };
 		56E2E973BEEF06F1118C7A85 /* ios_rom_tree.rs */ = {isa = PBXFileReference; path = ios_rom_tree.rs; sourceTree = "<group>"; };
@@ -349,6 +357,7 @@
 		5EC412A728D958586E62CEC4 /* PadStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadStyle.swift; sourceTree = "<group>"; };
 		5F58168923F850A53BFE51E8 /* nostyra_sega_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nostyra_sega_libretro.xcframework; path = "cores-build/nostyra_sega_libretro.xcframework"; sourceTree = "<group>"; };
 		5FF4413ACC7B7710E31FBA6B /* mesen_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = mesen_libretro.xcframework; path = "cores-build/mesen_libretro.xcframework"; sourceTree = "<group>"; };
+		60479A704FB51104966F30CC /* PadEditorSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditorSettingsTests.swift; sourceTree = "<group>"; };
 		611DF589C7783EE47510D66B /* resume_point_web_files_tests.rs */ = {isa = PBXFileReference; path = resume_point_web_files_tests.rs; sourceTree = "<group>"; };
 		6133978E394FB58C6B7E3922 /* SyncBookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncBookmarkStore.swift; sourceTree = "<group>"; };
 		61C014BB1647C650D31D5887 /* log_commands.rs */ = {isa = PBXFileReference; path = log_commands.rs; sourceTree = "<group>"; };
@@ -356,6 +365,7 @@
 		635C1F79D8419EDA356A8BB9 /* nostyra-test.nes */ = {isa = PBXFileReference; path = "nostyra-test.nes"; sourceTree = "<group>"; };
 		64C9639B973F70C8C308DE9D /* PadButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadButtons.swift; sourceTree = "<group>"; };
 		66B5F7BFC96BA98058980DAE /* mobile_local_folder_account.rs */ = {isa = PBXFileReference; path = mobile_local_folder_account.rs; sourceTree = "<group>"; };
+		67AC3DC22ABAF3EDE33080F2 /* shared_catalogs.rs */ = {isa = PBXFileReference; path = shared_catalogs.rs; sourceTree = "<group>"; };
 		67B5D92FA91DAC8B7B7184C7 /* prosystem_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = prosystem_libretro.xcframework; path = "cores-build/prosystem_libretro.xcframework"; sourceTree = "<group>"; };
 		6893578FB4EFA4A08FA64A35 /* gamepad_capture_commands.rs */ = {isa = PBXFileReference; path = gamepad_capture_commands.rs; sourceTree = "<group>"; };
 		68CCD481E25F3DDD2B380D1E /* WiiGrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiiGrip.swift; sourceTree = "<group>"; };
@@ -416,6 +426,7 @@
 		89EAA196EA288CC90AB687AD /* mobile_library_scan.rs */ = {isa = PBXFileReference; path = mobile_library_scan.rs; sourceTree = "<group>"; };
 		8BCA315E3E6E612D1505A287 /* GameLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLifecycleTests.swift; sourceTree = "<group>"; };
 		8BD424A10303E41FAAE4033D /* nostyra_gb_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nostyra_gb_libretro.xcframework; path = "cores-build/nostyra_gb_libretro.xcframework"; sourceTree = "<group>"; };
+		8C25581E0654E7CAEAD92079 /* PadEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditorTests.swift; sourceTree = "<group>"; };
 		8C285EC06AE8199AE8F22A31 /* app_state.rs */ = {isa = PBXFileReference; path = app_state.rs; sourceTree = "<group>"; };
 		8C5BB7C31CD8F43CF6EFC457 /* cloud_sync_flow_tests.rs */ = {isa = PBXFileReference; path = cloud_sync_flow_tests.rs; sourceTree = "<group>"; };
 		8CA810F7D5483770BE70EA01 /* mobile_game_saves.rs */ = {isa = PBXFileReference; path = mobile_game_saves.rs; sourceTree = "<group>"; };
@@ -449,6 +460,7 @@
 		9D454DA8FF820832A704BA65 /* netplay_commands.rs */ = {isa = PBXFileReference; path = netplay_commands.rs; sourceTree = "<group>"; };
 		9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayoutsDreamcast.swift; sourceTree = "<group>"; };
 		9F30B38381D64843E6B74C2A /* SyncTreeIo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTreeIo.swift; sourceTree = "<group>"; };
+		9F39C192D7EE3483E00C5C77 /* GameMenuDetailRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameMenuDetailRow.swift; sourceTree = "<group>"; };
 		9F8246ABE6029BDB7C62471B /* GameScreenGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScreenGeometry.swift; sourceTree = "<group>"; };
 		9FFAE82DD05F9E0BE7A8381F /* mobile_game_saves_tests.rs */ = {isa = PBXFileReference; path = mobile_game_saves_tests.rs; sourceTree = "<group>"; };
 		A0ED4C715F1C661C3C44101B /* mobile_core_notices.rs */ = {isa = PBXFileReference; path = mobile_core_notices.rs; sourceTree = "<group>"; };
@@ -540,6 +552,7 @@
 		DFA5AF30A0E1441E78586ED8 /* core_commands.rs */ = {isa = PBXFileReference; path = core_commands.rs; sourceTree = "<group>"; };
 		DFEB79056A10BF33D08E4D10 /* bundled_core_path.rs */ = {isa = PBXFileReference; path = bundled_core_path.rs; sourceTree = "<group>"; };
 		DFFC754F08A6FDB5BFF106AC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E0CE26396E29A19A98F79F39 /* PadEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditorView.swift; sourceTree = "<group>"; };
 		E0CF9C04E28DCC268526A1FD /* command_handlers.rs */ = {isa = PBXFileReference; path = command_handlers.rs; sourceTree = "<group>"; };
 		E1EC1FD0631723D008C27EA3 /* DualScreenGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualScreenGeometry.swift; sourceTree = "<group>"; };
 		E2460E20F6AB913F42190B41 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
@@ -569,6 +582,7 @@
 		F5C3AF0BDBF5B5D44A6FBE07 /* play_commands.rs */ = {isa = PBXFileReference; path = play_commands.rs; sourceTree = "<group>"; };
 		F6800CD8583EFA28DB1093E4 /* nostyra_gamecube_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nostyra_gamecube_libretro.xcframework; path = "cores-build/nostyra_gamecube_libretro.xcframework"; sourceTree = "<group>"; };
 		F7E0EAC22F30A30C4CD54956 /* netplay_guest_core.rs */ = {isa = PBXFileReference; path = netplay_guest_core.rs; sourceTree = "<group>"; };
+		F8D28D3B66A55279E406F802 /* PadEdits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEdits.swift; sourceTree = "<group>"; };
 		FA8D296BB7C0CB904E0B931C /* ios_achievement_test_ffi.rs */ = {isa = PBXFileReference; path = ios_achievement_test_ffi.rs; sourceTree = "<group>"; };
 		FA913E1D269BA38884EB68E6 /* artwork_auto_fetch_hook.rs */ = {isa = PBXFileReference; path = artwork_auto_fetch_hook.rs; sourceTree = "<group>"; };
 		FB1779A842C0D8BC264B06FF /* achievements */ = {isa = PBXFileReference; lastKnownFileType = folder; name = achievements; path = "../../../../../test-assets/achievements"; sourceTree = SOURCE_ROOT; };
@@ -640,6 +654,7 @@
 				49FA2CA0866B97EBFB519842 /* GameSpeed.swift */,
 				72147A96A2DC6F5C42E78F51 /* LatestFrameSlot.swift */,
 				64C9639B973F70C8C308DE9D /* PadButtons.swift */,
+				F8D28D3B66A55279E406F802 /* PadEdits.swift */,
 				47AFEF66C2BFA16FA902B6CD /* PadLabels.swift */,
 				DE8A5DF6CB2BA68DCD8D2FF8 /* PadLayouts.swift */,
 				9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */,
@@ -647,6 +662,7 @@
 				111785ACFBC21E8BD281C908 /* PadLayoutsNintendo.swift */,
 				C88D5BF9C3F74C196A4A3AD9 /* PadLayoutsPlayStation.swift */,
 				9280B10B889519EC3640038E /* PadLayoutsPsp.swift */,
+				1260F99133C0A14645A334CB /* PadLayoutsSimple.swift */,
 				16B98CC3CC12C47A31903DEB /* PadLayoutsWii.swift */,
 				8D12DB35E02AC77E4E06357C /* PadProfile.swift */,
 				341ECDC5F262E1FC90796064 /* PadTouches.swift */,
@@ -750,6 +766,8 @@
 				42107B8830541F283A5CB42B /* NintendoPadTests.swift */,
 				18907C813B39C4BE327DF8D6 /* OwnCoresTests.swift */,
 				D0DD34C43B74C9AC199E948B /* OwnPlayStationCoreTests.swift */,
+				60479A704FB51104966F30CC /* PadEditorSettingsTests.swift */,
+				8C25581E0654E7CAEAD92079 /* PadEditorTests.swift */,
 				04E602FE1D4460E1FF6787A8 /* PlayStationCoreTests.swift */,
 				45E8D18AE38462BA8B530102 /* RaCacheCipherTests.swift */,
 				5068142D2D7E20993D3D02C0 /* RaKeychainStoreTests.swift */,
@@ -838,6 +856,7 @@
 				41529F56E7600B2F344942A2 /* mobile_account_saves_tests.rs */,
 				D8F56C4A0385D0CC12CF9673 /* mobile_account_saves.rs */,
 				E5814AB7A18FD75E00AC6084 /* mobile_achievements.rs */,
+				54AFCB3C8C9283FAEE53A528 /* mobile_controls_editor.rs */,
 				2FEE1A3D59CE9099A4FFFFCD /* mobile_core_change_backup.rs */,
 				234E68170C31BFBC0CA22724 /* mobile_core_library_id.rs */,
 				A0ED4C715F1C661C3C44101B /* mobile_core_notices.rs */,
@@ -882,6 +901,7 @@
 				C1B4686F2D92C1535837AC05 /* relinked_game_files.rs */,
 				D93CAD16B9D2A601A670EA7A /* runner_binary_path.rs */,
 				EE91FCC18E13AC43F1ADACF4 /* shader_presets_dir.rs */,
+				67AC3DC22ABAF3EDE33080F2 /* shared_catalogs.rs */,
 				D4C7657C6E65F965FB83A48F /* startup_error_dialog.rs */,
 				B8543CA7CA7138D3923D038D /* update_check_settings_tests.rs */,
 				211894E4AB7795CA0A3D6C04 /* update_check_settings.rs */,
@@ -916,7 +936,7 @@
 				86BFEE24E3DB9DF67501681D /* GameFramePresenter.swift */,
 				DC9433E5C555B440B5E749DD /* GameLaunchArgs.swift */,
 				ACBC13BE61E19C2960E9AF6F /* GameMenuActions.swift */,
-				08AAC78C4C3FCAD0000FC0FD /* GameMenuGripRow.swift */,
+				9F39C192D7EE3483E00C5C77 /* GameMenuDetailRow.swift */,
 				369AD92AABF56680F30F051C /* GameMenuSheet.swift */,
 				09FA4A4FEC00761F3592221A /* GameMetalView.swift */,
 				C18CDFDEA7C6E4EA947015C1 /* GameNoticeBanner.swift */,
@@ -931,6 +951,8 @@
 				164CF9F9E151D0F27A22D2B5 /* GameWiiRemote.swift */,
 				55B50C1A735CBA6B5BBCDD00 /* PadButtonView.swift */,
 				6F83F151C2648511344022F4 /* PadControlStyle.swift */,
+				E0CE26396E29A19A98F79F39 /* PadEditorView.swift */,
+				069F464AA66E2B3DFF58214D /* PadEditorViewController.swift */,
 				5EC412A728D958586E62CEC4 /* PadStyle.swift */,
 				1E9EEA375105C917318F070F /* PenView.swift */,
 			);
@@ -1148,18 +1170,18 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_6CF29AA8-491F-495A-8B9A-E24B0A43E2AD" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_A58DF643-1BEE-404F-B249-15FD98D9524D" /* arm64 */ = {
+		"TEMP_87AF20EF-D562-40EF-830F-9284EAC249EB" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_C3524500-EE74-49F4-9AFE-9B499A0C9287" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1381,7 +1403,7 @@
 				64081370F23F5075D40215FB /* GameLaunchArgs.swift in Sources */,
 				88EAA8AE902374A302A98152 /* GameLifecycleTests.swift in Sources */,
 				AEE9BCA121A216561EAA4A31 /* GameMenuActions.swift in Sources */,
-				AC5B693684CAB6BC96B29406 /* GameMenuGripRow.swift in Sources */,
+				14BEBC164D108CFE112767FC /* GameMenuDetailRow.swift in Sources */,
 				02F4E930B9CA435136A54524 /* GameMenuSheet.swift in Sources */,
 				5078B79982EEC87C6BFA579F /* GameMetalView.swift in Sources */,
 				E8AE566CB818D76A24A91097 /* GameNoticeBanner.swift in Sources */,
@@ -1409,6 +1431,11 @@
 				9ECD531A736FC54171542821 /* PadButtonView.swift in Sources */,
 				644122800BCD9DB2AA1CA193 /* PadButtons.swift in Sources */,
 				63387CBA2AE5A746CA2326A1 /* PadControlStyle.swift in Sources */,
+				43E417793AC81CEDDA444B29 /* PadEditorSettingsTests.swift in Sources */,
+				8B0DFF2301E841BB098D4F43 /* PadEditorTests.swift in Sources */,
+				3E0F182B2005F94D6A7C6F6D /* PadEditorView.swift in Sources */,
+				6CC4B7696CAC8C3130DDB8BC /* PadEditorViewController.swift in Sources */,
+				EE6F6DB644A0F357AE2822B5 /* PadEdits.swift in Sources */,
 				3A35A630FB50F85051211905 /* PadLabels.swift in Sources */,
 				B7EB6130E6A95343A510C2FB /* PadLayouts.swift in Sources */,
 				F77C2B717DD946D76B955354 /* PadLayoutsDreamcast.swift in Sources */,
@@ -1416,6 +1443,7 @@
 				ADCA29E28AC7C74607DD2BB2 /* PadLayoutsNintendo.swift in Sources */,
 				0791ACBA81619B8E73B46A66 /* PadLayoutsPlayStation.swift in Sources */,
 				6C4046EABB7301BC05858A58 /* PadLayoutsPsp.swift in Sources */,
+				872555BC5AA27ACDCF9E9D53 /* PadLayoutsSimple.swift in Sources */,
 				B486A240916F64DBEE64FAD3 /* PadLayoutsWii.swift in Sources */,
 				4A1A57DB51FAEA8B802EBC1D /* PadProfile.swift in Sources */,
 				798B7F542D7E259BE9D9AB7A /* PadStyle.swift in Sources */,

@@ -30,6 +30,7 @@ internal class GameMenuActions(
     val toggleAnalog: () -> Unit,
     val toggleLid: () -> Unit,
     val chooseGrip: (WiiGrip) -> Unit,
+    val editControls: () -> Unit,
     val exit: () -> Unit,
 )
 
@@ -107,6 +108,7 @@ internal class GameMenu {
                 if (next != null) actions.chooseGrip(next)
                 update { it.copy(grip = next) }
             },
+            editControls = { close(actions.editControls) },
             exit = { close(actions.exit) },
         ))
         sheet.setContent(panel.build(), animate)
@@ -122,6 +124,7 @@ private class PanelActions(
     val toggleAnalog: () -> Unit,
     val toggleLid: () -> Unit,
     val nextGrip: () -> Unit,
+    val editControls: () -> Unit,
     val exit: () -> Unit,
 )
 
@@ -202,6 +205,7 @@ private class GameMenuPanel(
         state.grip?.let { grip ->
             parent.addView(gripRow(grip), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         }
+        parent.addView(editRow(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
     }
 
     private fun primaryButton() = views.row(
@@ -298,6 +302,12 @@ private class GameMenuPanel(
         addView(views.text("›", 21f, PadStyle.ARROW).apply { setPadding(dp(Phi.SM), 0, 0, dp(Phi.XXS)) })
         contentDescription = "Controls, ${grip.title}, change"
         setOnClickListener { actions.nextGrip() }
+    }
+
+    private fun editRow() = detailRow("Edit controls", "Move or hide buttons, resize the picture").apply {
+        addView(views.text("›", 21f, PadStyle.ARROW).apply { setPadding(dp(Phi.SM), 0, 0, dp(Phi.XXS)) })
+        contentDescription = "Edit controls"
+        setOnClickListener { actions.editControls() }
     }
 
     private fun detailRow(title: String, detail: String) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {

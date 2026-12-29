@@ -1,6 +1,6 @@
 import Foundation
 
-public enum PadKind: CaseIterable, Equatable, Hashable, Sendable {
+public enum PadKind: String, CaseIterable, Equatable, Hashable, Sendable {
     case snes
     /// NES, Game Boy and Game Boy Color.
     case twoButtons
@@ -55,8 +55,21 @@ public struct PadProfile: Equatable, Sendable {
     /// Build each control once, including buttons visible only after rotation.
     public var controls: [PadControl] {
         let placements = padLayout(kind: kind, portrait: true) + padLayout(kind: kind, portrait: false)
-        let used = Set(placements.map(\.control))
+        let used = Set(placements.map(\.control) + toolbarControls(kind: kind))
         return PadControl.allCases.filter(used.contains)
+    }
+
+    /// The shape of the picture while no game shows one.
+    public var usualAspect: Float {
+        if let displayAspect { return displayAspect }
+        switch kind {
+        case .gba: return 3 / 2
+        case .gameGear: return 10 / 9
+        case .lynx: return 160 / 102
+        case .psp: return 480 / 272
+        case .twoButtons where label != "NES": return 10 / 9
+        default: return 4 / 3
+        }
     }
 
     public init(kind: PadKind, label: String?, accent: UInt32, displayAspect: Float?, grip: WiiGrip? = nil) {

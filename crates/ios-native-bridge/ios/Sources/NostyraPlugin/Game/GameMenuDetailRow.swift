@@ -4,20 +4,19 @@ import NostyraGameLogic
 #endif
 import UIKit
 
-/// The row of the pause menu that says how the player holds a Wii Remote. A tap goes on to the
-/// next way.
-final class GameMenuGripRow: UIControl {
+/// A row of the pause menu with a line that explains it, and with what is chosen.
+final class GameMenuDetailRow: UIControl {
     private let detailLabel = UILabel()
     private let valueLabel = UILabel()
 
-    init() {
+    init(title name: String) {
         super.init(frame: .zero)
         backgroundColor = PadStyle.color(PadStyle.control)
         layer.cornerRadius = 13
         heightAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
 
         let title = UILabel()
-        title.text = "Controls"
+        title.text = name
         title.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
         title.textColor = PadStyle.color(PadStyle.text)
 
@@ -66,10 +65,10 @@ final class GameMenuGripRow: UIControl {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func show(_ grip: WiiGrip) {
-        valueLabel.text = grip.name
-        detailLabel.text = grip.detail
-        accessibilityValue = "\(grip.name). \(grip.detail)"
+    func show(detail: String, value: String? = nil) {
+        valueLabel.text = value
+        detailLabel.text = detail
+        accessibilityValue = [value, detail].compactMap { $0 }.joined(separator: ". ")
     }
 }
 #endif

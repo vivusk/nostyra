@@ -30,7 +30,7 @@ extension GameScreenTests {
         try await wait("no menu") { game.presentedViewController is GameMenuSheetViewController }
         let menu = try XCTUnwrap(game.presentedViewController)
         try await wait("the menu did not open") { !menu.isBeingPresented }
-        let row = try XCTUnwrap(views(GameMenuGripRow.self, in: menu.view).first)
+        let row = try XCTUnwrap(views(GameMenuDetailRow.self, in: menu.view).first { $0.accessibilityLabel == "Controls" })
         XCTAssertEqual(row.accessibilityValue, "Remote + Nunchuk. Touch the picture to point")
         row.sendActions(for: .touchUpInside)
         XCTAssertEqual(row.accessibilityValue, "Remote. Touch the picture to point")
@@ -85,16 +85,16 @@ extension GameScreenTests {
         try await wait("no menu") { game.presentedViewController is GameMenuSheetViewController }
         let menu = try XCTUnwrap(game.presentedViewController)
         try await wait("the menu did not open") { !menu.isBeingPresented }
-        XCTAssertTrue(views(GameMenuGripRow.self, in: menu.view).isEmpty)
+        XCTAssertFalse(views(GameMenuDetailRow.self, in: menu.view).contains { $0.accessibilityLabel == "Controls" })
         try await close(game)
     }
 
     /// On the narrowest iPhones too.
     func testGripRowShowsItsWholeText() throws {
-        let row = GameMenuGripRow()
+        let row = GameMenuDetailRow(title: "Controls")
         for width in [333, 278] {
             for grip in WiiGrip.allCases {
-                row.show(grip)
+                row.show(detail: grip.detail, value: grip.name)
                 let size = row.systemLayoutSizeFitting(
                     CGSize(width: width, height: 0), withHorizontalFittingPriority: .required,
                     verticalFittingPriority: .fittingSizeLevel

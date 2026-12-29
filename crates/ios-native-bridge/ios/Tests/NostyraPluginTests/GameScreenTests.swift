@@ -74,15 +74,9 @@ final class GameScreenTests: XCTestCase {
 
     private func pressSizeButton(_ game: GameViewController) throws { try press(.screenSize, game) }
 
-    /// The button in the toolbar, or the one among the controls.
+    /// In the toolbar or in the rails.
     func press(_ control: PadControl, _ game: GameViewController) throws {
         let label = control.label
-        let toolbar = try XCTUnwrap(views(GameToolbarView.self, in: game.view).first)
-        if !toolbar.isHidden {
-            let button = try XCTUnwrap(views(UIButton.self, in: toolbar).first { $0.accessibilityLabel == label })
-            button.sendActions(for: .touchUpInside)
-            return
-        }
         let overlay = try XCTUnwrap(views(GamePadOverlayView.self, in: game.view).first)
         let button = try XCTUnwrap(views(PadButtonView.self, in: overlay).first { $0.accessibilityLabel == label })
         let finger = FakeFinger(button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: overlay), in: overlay)
@@ -153,11 +147,11 @@ final class GameScreenTests: XCTestCase {
     func testLidRowShowsItsWholeText() throws {
         let state = GameMenuState(
             label: "NDS", slot: 0, slotSaved: false, speed: .normal, analog: nil, lidClosed: false, grip: nil,
-            rewindAvailable: false, benchmarkAvailable: false, benchmarkRemainingSeconds: nil
+            controlsEditable: true, rewindAvailable: false, benchmarkAvailable: false, benchmarkRemainingSeconds: nil
         )
         let actions = GameMenuActions(
             resume: {}, save: {}, load: {}, pickSlot: {}, selectSpeed: { _ in }, toggleAnalog: {}, toggleLid: {},
-            selectGrip: { _ in }, openRewind: {}, startBenchmark: {}, exit: {}
+            selectGrip: { _ in }, editControls: {}, openRewind: {}, startBenchmark: {}, exit: {}
         )
         let menu = GameMenuSheetViewController(state: state, actions: actions)
         for width in [375, 320] {

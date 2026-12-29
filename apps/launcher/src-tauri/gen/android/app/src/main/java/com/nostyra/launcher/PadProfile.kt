@@ -29,6 +29,17 @@ internal data class PadProfile(
     val kind: PadKind, val label: String?, val accent: Int, val displayAspect: Float?, val grip: WiiGrip? = null,
 )
 
+/** The shape of the picture while no game shows one. */
+internal val PadProfile.usualAspect: Float
+    get() = displayAspect ?: when (kind) {
+        PadKind.GBA -> 3f / 2f
+        PadKind.GAME_GEAR -> 10f / 9f
+        PadKind.LYNX -> 160f / 102f
+        PadKind.PSP -> 480f / 272f
+        PadKind.TWO_BUTTONS -> if (label == "NES") GAME_ASPECT else 10f / 9f
+        else -> GAME_ASPECT
+    }
+
 private val SNES_CORES = listOf("snes9x", "nostyra_snes")
 private val PS1_CORES = listOf("pcsx-rearmed", "nostyra_psx")
 private val PS2_CORES = listOf("nostyra_ps2")

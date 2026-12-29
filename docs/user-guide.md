@@ -627,6 +627,14 @@ take no notice of the others). The Atari consoles show their switches, too: on t
 difficulty (A and B) and Colour / B/W, on the 7800 Select, Reset, Pause and the two difficulty switches (hold for A). The
 Lynx has A, B, Option 1, Option 2 and Pause.
 
+**Your own touch layout.** Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch
+controls**. Drag a button to move it, also Menu, save, load, rewind and fast-forward. Tap a button and then the eye to hide
+it; it still shows, faded, while you edit. Menu can be moved but not hidden. Drag the picture to move it, or tap it to make
+it smaller or larger. Every change is kept at once; **Reset** puts everything back and **Undo** takes that back.
+Systems with the same buttons share your changes (NES, Game Boy and Game Boy Color, for example). Portrait and
+landscape, phone and tablet size each have their own. The other ways to hold a Wii Remote and the other screen sizes of
+the Nintendo DS are edited in the game, after you choose them there. The layout stays on the device.
+
 ### Resume
 
 When you quit a game (pause menu Quit, closing the window or Alt+F4, even while
