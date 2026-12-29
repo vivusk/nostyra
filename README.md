@@ -44,10 +44,13 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
 
 ## Get Nostyra
 
-- **Windows / macOS:** download the portable ZIP (Windows x64) or the signed DMG (macOS) from
-  [GitHub Releases](https://github.com/vivusk/nostyra/releases) only. Latest:
-  [v0.7.1 release notes](docs/release-notes-v0.7.1.md). Windows may show "Windows protected your PC" because
-  the exe is not code-signed yet: click **More info → Run anyway**.
+- **Windows (x64):** download the installer (`Nostyra-<version>-windows-x64-setup.exe`, for your user account, no
+  administrator rights needed) or the portable ZIP (`Nostyra-<version>-windows-x64-portable.zip`, unzip and run) from
+  [GitHub Releases](https://github.com/vivusk/nostyra/releases) only. With either one Windows may show "Windows
+  protected your PC", because Nostyra is not code-signed yet: click **More info → Run anyway**.
+  [How to install](docs/user-guide.md#install-windows).
+- **macOS:** download the signed DMG from [GitHub Releases](https://github.com/vivusk/nostyra/releases) only.
+- **Latest desktop version:** [v0.8.0 release notes](docs/release-notes-v0.8.0.md).
 - **Web:** [nostyra.com/play](https://nostyra.com/play) in desktop Chrome or Edge. Nothing is uploaded.
 - **Android (beta, ARM64, Android 10+):** in closed testing on Google Play. Meanwhile, install the test APK from
   [GitHub Releases](https://github.com/vivusk/nostyra/releases) (see its release notes before switching to the Play

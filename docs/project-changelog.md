@@ -4,6 +4,8 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- build(windows): **NSIS installer** for one user, without administrator rights (`scripts/build-installer.ps1`), beside the portable zip and with the same files. At the first setup it asks for the data folder and, optionally, the ROM folder; an upgrade asks nothing. It does not install or uninstall while a game runs, and uninstalling keeps the library and saves. `scripts/test-windows-installer.ps1` tests install, upgrade, running game and uninstall; the Release workflow builds and attaches the installer.
+- docs: The README, user guide and deployment guide describe both Windows downloads, uninstalling and what the uninstaller's **Delete the application data** checkbox removes.
 - fix(own-cores): On Windows, leaving a GameCube, Wii or PlayStation 2 game on our own cores no longer ends in a crash (0xC0000005). Their libraries stay loaded until the runner has ended, like those of Dolphin and PCEE2.
 - fix(nostyra-atari): Achievements on the Atari 7800 see the buttons, joysticks, console switches, MARIA's registers and the RAM of RIOT, as on ProSystem. They were always 0.
 - perf(save-states): Save states are packed with LZ4, on desktop, phones and in Nostyra Online, those of the released cores on desktop included. A PlayStation 2 state takes about 21 MB instead of 51, a Wii state 27 instead of 100, a Nintendo 64 state 1 instead of 17, so cloud saves move far less. Older states load; versions before 0.8.0 call the new ones damaged.

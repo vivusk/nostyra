@@ -345,7 +345,7 @@ Pass means the described check succeeded. Open items still need direct verificat
    and a stalled provider while quitting and changing folders. Confirm Play falls back
    to local saves and the next sync starts immediately.
 
-For computers, Nostyra ships as a Windows x64 portable zip and a universal macOS DMG on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
+For computers, Nostyra ships as a Windows x64 installer, a Windows x64 portable zip and a universal macOS DMG on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
 
 ### iOS save sync
@@ -681,9 +681,9 @@ APK or AAB (measured by compressing the stripped libraries of version 0.8.0 on 2
 
 Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
 Actions → **Release** (`.github/workflows/release.yml`) with the version and a headline. It
-commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below and the
+commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip and the installer below and the
 signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
-both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
+all three files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
 `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
 `NOSTYRA_GOOGLE_CLIENT_SECRET`. The Release workflow does **not** build iOS; build iOS releases
 locally with `scripts/build-ios-release.sh` and upload them by hand (see
@@ -720,7 +720,7 @@ from `System32`), `libretro-database\`, `shaders\`, `licenses\` (Nostyra's GPL-3
 licence, the OFL-1.1 texts of Noto Sans and Noto Sans JP, the LGPL-2.1 of FFmpeg for the ATRAC3+ decoder, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
 `SOURCE.txt`, plus generated notices: `THIRD-PARTY-RUST.txt` from [cargo-about](https://github.com/EmbarkStudios/cargo-about)
 0.9.2 with `about.toml` / `about.hbs`, `THIRD-PARTY-NATIVE.txt` from `scripts/generate-native-notices.ps1` (SDL3,
-glslang, SPIRV-Cross, SQLite, VC++ runtime) and `THIRD-PARTY-NPM.txt` from `scripts/generate-npm-notices.mjs`),
+glslang, SPIRV-Cross, SQLite, VC++ runtime; Tauri NSIS template / plugin and NSIS, which only the installer uses) and `THIRD-PARTY-NPM.txt` from `scripts/generate-npm-notices.mjs`),
 `RELEASE-NOTES.md` (copied from `docs/release-notes-v<version>.md`, which must exist) and `portable.txt`.
 Needs `cargo install cargo-about --version 0.9.2 --locked --features cli`, Node.js and `npm ci` in
 `apps/launcher`. Users unzip
@@ -729,6 +729,52 @@ and run `Nostyra.exe`. The `portable.txt` marker keeps everything in the folder:
 beside the exe, never in `%APPDATA%`). All other cores download on first Play as usual. Needs the
 Microsoft Edge WebView2 Runtime (built into Windows 11 and updated Windows 10); without
 it the launcher shows a message box with the download link instead of closing silently.
+
+### Installer build (Windows)
+
+```powershell
+.\scripts\build-portable.ps1     # first: its stage folder is the input
+.\scripts\build-installer.ps1
+```
+
+Writes `dist\Nostyra-<version>-windows-x64-setup.exe`, an NSIS installer for one user that needs no administrator
+rights. It compiles nothing: it packs `dist\Nostyra-<version>-windows-x64-portable` again without `portable.txt`, so both
+downloads hold the same files. The script checks that every file and every core of `scripts/own-cores.txt` went in.
+The installer is not signed. Work files are in `target\installer`, not in the normal target folder.
+
+- **Settings:** `apps/launcher/src-tauri/tauri.installer.conf.json`, passed with `--config` by the script only. It does not
+  affect `tauri dev` or other builds.
+- **Template:** `apps/launcher/src-tauri/windows-installer/installer.nsi` is the NSIS template of `@tauri-apps/cli` 2.12.3
+  plus one marked `NOSTYRA:` block that inserts our pages. The script stops when `package.json` names another CLI version. Then
+  copy the template of the new version (`crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi` in the Tauri
+  repository), add the header and the marked block again, and update the version in the script.
+- **Pages and checks:** `nostyra-installer-hooks.nsh` and `nostyra-installer-helpers.nsh` in the same folder.
+- **First setup:** when `%APPDATA%\Nostyra\config\data-location.txt` is missing or blank and there is no
+  `%APPDATA%\Nostyra\data\nostyra.db`, the installer asks for the data folder and the ROM folder. It writes them to
+  `data-location.txt` and `installer-rom-folder.txt` in `%APPDATA%\Nostyra\config` (one path each, UTF-8 without BOM). The
+  app reads the second file once, at its first start, and deletes it. A silent install (`/S`) takes the default data
+  folder and writes no ROM folder.
+- **Upgrade:** asks for no folders and writes neither file. The installer runs the uninstaller of the old version first, so
+  files that the new version dropped do not stay behind.
+- **Install into a portable copy:** a folder with `portable.txt` stays portable; the installer asks and writes nothing.
+- **Running game:** install and uninstall stop while `nostyra-runner.exe` is in use. They never close a game.
+- **Uninstall:** removes the program only. The data folder and `%APPDATA%\Nostyra` stay
+  ([what the checkbox does](user-guide.md#uninstall)).
+
+Tests, on Windows:
+
+```powershell
+powershell -File scripts/test-windows-installer-helpers.ps1   # path and file helpers, on their own
+powershell -File scripts/test-windows-installer.ps1           # install, upgrade, running game, uninstall
+```
+
+The second one installs silently into a temporary folder and never starts the app. It stops with exit code 2 when Nostyra is
+installed for the current user or when the installer would change an existing profile. For the upgrade it builds an
+installer with `build-installer.ps1 -VersionOverride 0.0.1 -OutDir target\installer-test`; that option is only for such
+tests. Do not run two of them at the same time: they share the user's registry keys.
+
+The scripts do not see the pages. Before a release that changes the installer, also check by hand on another Windows PC
+without Nostyra data: first setup with both pages, OneDrive Documents, a library that already exists, upgrade, a running game, uninstall.
 
 ### Launcher (Tauri 2 + React)
 
@@ -766,9 +812,9 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
 2. Write `docs/release-notes-v<version>.md` (only what changed since the last release) and add a `docs/project-changelog.md` entry. Replace the entries of the app's What's New page in `apps/launcher/src/lib/whats-new-entries.ts` with what changed since the last release (`npm test` fails while its version is not the one in `package.json`). Commit on `dev`.
 3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm test`, `npm run typecheck` + `npm run build`).
 4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
-5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target\release\nostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`). On a Mac, `bash scripts/release-macos.sh` builds the DMG ([macOS app and DMG](#macos-app-and-dmg)) and takes the same two variables.
+5. Build the zip, then the installer from it: `powershell -File scripts/build-portable.ps1` and `powershell -File scripts/build-installer.ps1` ([Installer build](#installer-build-windows)). The first one needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so both files match the tagged source as GPL-3.0 requires. The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target\release\nostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`). On a Mac, `bash scripts/release-macos.sh` builds the DMG ([macOS app and DMG](#macos-app-and-dmg)) and takes the same two variables.
 6. Push only main and the tag: `git push origin main v<version>`.
-7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-portable.zip` and `dist/Nostyra-<version>-macos-universal.dmg`, publish.
+7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-setup.exe`, `dist/Nostyra-<version>-windows-x64-portable.zip` and `dist/Nostyra-<version>-macos-universal.dmg`, publish.
 
 ## If something went wrong before pushing
 The release commit and tag exist only locally until step 6: delete the tag (`git tag -d v<version>`) and move `main` back (`git update-ref refs/heads/main <previous release commit>`), fix on `dev`, run the script again.

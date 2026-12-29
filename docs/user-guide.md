@@ -2,21 +2,74 @@
 
 Everything about installing and playing. The short overview is in the [README](../README.md).
 
-## Install (Windows portable)
+## Install (Windows)
 
-1. Download `Nostyra-<version>-windows-x64-portable.zip` from the **official GitHub Releases page only**
-   (never from mirrors or re-uploads).
-2. Optional: right-click the zip → **Properties** → tick **Unblock** → OK, before extracting. This clears the
-   "downloaded from the internet" mark, so the extracted files do not inherit it and the warning below
+There are two downloads with the same app. Take them from the
+[official GitHub Releases page](https://github.com/vivusk/nostyra/releases) only, never from mirrors or re-uploads.
+
+| Download | Choose it if |
+| --- | --- |
+| Installer, `Nostyra-<version>-windows-x64-setup.exe` | you want Nostyra in the Start menu and in the list of installed apps |
+| Portable ZIP, `Nostyra-<version>-windows-x64-portable.zip` | you want everything in one folder that you can move or copy |
+
+Both need Windows 10 / 11 x64 and the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated
+Windows 10; the installer downloads it if it is missing). See the [release notes](release-notes-v0.8.0.md) for
+requirements, known limits and how to report bugs.
+
+**"Windows protected your PC"**: Nostyra is not code-signed yet, so Microsoft Defender SmartScreen may block the
+first start of a new download ("Unknown publisher"). Click **More info**, then click **Run anyway**.
+
+### Installer
+
+1. Run `Nostyra-<version>-windows-x64-setup.exe`. It installs for your user account only and needs no administrator
+   rights. The suggested install folder is `%LOCALAPPDATA%\Nostyra`.
+2. **Data folder**: where Nostyra keeps your library, saves, save states, settings and downloaded emulator cores. The
+   suggestion is `Documents\Nostyra`. If OneDrive syncs your Documents folder, it is `C:\Users\<name>\Nostyra`
+   instead, because syncing can damage the library while Nostyra uses it (a library that is already in
+   `Documents\Nostyra` is still suggested).
+   - To go on with a library you already have, choose the folder that contains `nostyra.db`.
+   - Do not choose the folder of your cloud saves, the one that contains `nostyra-cloud`. The installer warns you
+     about it.
+3. **ROM folder** (optional): the folder with your games. Leave it empty to choose it later in Nostyra. Use ROMs you
+   own. This page does not appear if the data folder already holds a library.
+4. Start Nostyra. It opens with these folders, see [First launch on desktop](#first-launch-on-desktop).
+
+The installer asks for the two folders only the first time. It does not ask if Nostyra already knows your data folder
+or finds a library of an old version in `%APPDATA%\Nostyra\data`. You can change both folders later in the app's settings.
+
+If an older version is installed, the installer offers **Uninstall before installing**. Keep that choice: the old
+version's uninstaller opens first, and the installer goes on when it is done. Leave its
+**Delete the application data** checkbox empty (see [Uninstall](#uninstall)). Only the program is replaced, and the
+data folder stays. If the same version is installed, choose **Add/Reinstall components** to repair it or
+**Uninstall Nostyra** to remove it.
+
+Do not install into the folder of a portable copy: Nostyra would stay portable there and keep using that copy's `data`
+folder.
+
+For a silent install, run the installer with `/S`. It uses the suggested data folder and sets no ROM folder.
+
+### Uninstall
+
+Close your game, then remove Nostyra in Windows **Settings → Apps → Installed apps**. Your data folder with the
+library and saves always stays, and so does `%APPDATA%\Nostyra\config`, which remembers where the data folder is. If
+you install Nostyra again, it goes on with the same library.
+
+The uninstaller has a checkbox **Delete the application data**. It removes only what the app's window keeps for itself
+(the WebView cache and small things such as the last settings page you opened) and the remembered install folder. It
+does **not** delete games, saves or settings. To remove your library, saves and settings too, delete the data folder
+yourself. Your ROM folder is never touched.
+
+### Portable ZIP
+
+1. Optional: right-click the zip → **Properties** → tick **Unblock** → OK, before extracting. This clears the
+   "downloaded from the internet" mark, so the extracted files do not inherit it and the SmartScreen warning
    usually does not appear.
-3. Extract the zip to a folder you can write to (not `C:\Program Files`) and run `Nostyra.exe`.
-4. **"Windows protected your PC"**: Nostyra's exe is not code-signed yet, so Microsoft Defender SmartScreen
-   may block the first start of a new download ("Unknown publisher"). Click **More info**,
-   then click **Run anyway**.
+2. Extract the zip to a folder you can write to (not `C:\Program Files`) and run `Nostyra.exe`.
 
-Needs Windows 10 / 11 x64 and the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated
-Windows 10). See the [release notes](release-notes-v0.7.1.md) for requirements, known limits and how
-to report bugs.
+Your data is in the `data` folder beside `Nostyra.exe`, unless you choose another one. To remove Nostyra, delete the
+folder; move `data` somewhere else first if you want to keep your saves.
+
+## Other platforms and updates
 
 **iOS (iPhone and iPad, iOS 16+):** install from the
 [App Store](https://apps.apple.com/app/nostyra/id6849864456) (free, no ads or in-app purchases) or build from source (see [iOS development build](deployment-guide.md#ios-development-build)).
@@ -28,9 +81,10 @@ On iPhone, toggling the hardware silent switch mutes game audio. To view the bun
 **Updates.** When a newer release with the Windows portable zip is out, the launcher shows a banner at the
 top of the window: **Open release page**, **Skip this version** (hidden for good, a later version shows
 again) or **Later** (hidden until the next start). **Settings → Updates** shows your version, the
-**Check for updates at startup** toggle and **Check now**. To upgrade, download the new zip and extract it
-over your Nostyra folder; your games, saves and settings are kept. The check is one GitHub API request at
-most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
+**Check for updates at startup** toggle and **Check now**. To upgrade an
+installed Nostyra, close it, then download the new [installer](#installer) and run it; it does not ask for your folders
+again. To upgrade a portable copy, download the new zip and extract it over your Nostyra folder. Either way your games,
+saves and settings are kept. The check is one GitHub API request at most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
 **What's New**, below Library, lists what changed in the version you have since the one before it, in every edition. Choose
@@ -174,6 +228,9 @@ as a safety net. **Open logs folder** opens `logs/` itself.
 
 ## First launch on desktop
 
+If you used the Windows installer, the data folder is already set, and Nostyra starts with step 2. A ROM folder that you
+chose in the installer is added and scanned at the first start; if it is no longer there, Nostyra asks for one.
+
 1. **Data folder**. Select **Continue** to use the suggested location (the `data` folder beside
    `Nostyra.exe` in the Windows portable ZIP, or `~/Documents/Nostyra` on a new macOS install).
    To reuse a previous library, choose **Browse…** and select the folder containing `nostyra.db`
@@ -283,7 +340,9 @@ from slot N and make it current; an empty or incompatible slot shows an error an
 game starts normally; not combinable with `--state-slot`), `--load-state auto` (start
 from the resume point; "Resumed", or "Could not resume" and a normal start),
 `--data-dir DIR`.
-Saves live in the data folder. Windows portable defaults to `./data`. Other new desktop installs use `Documents\Nostyra` (`~/Documents/Nostyra` on
+Saves live in the data folder. Windows portable defaults to `./data`. The Windows installer asks for the folder
+([suggestion](#installer): `Documents\Nostyra`, or `C:\Users\<name>\Nostyra` if OneDrive syncs Documents).
+Other new desktop installs use `Documents\Nostyra` (`~/Documents/Nostyra` on
 macOS / Linux); an install made by v0.2.0 or earlier keeps its old folder (`%APPDATA%\Nostyra\data`) as long as
 its library database is there — nothing is moved for you. Settings → Data folder → Change… picks another
 folder, optionally moving the data there, and restarts. The web edition (Nostyra Online) can share this

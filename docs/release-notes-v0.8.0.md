@@ -9,4 +9,4 @@
 
 ## Desktop
 
-- **Windows installer.** Besides the portable zip there is now a setup program. The first time, it asks for your data folder and, if you like, your ROM folder. Later versions install over it and keep both, and uninstalling leaves your library and saves alone.
+- **Windows installer.** Besides the portable zip there is now a setup program. The first time, it asks for your data folder and, if you like, your ROM folder, which Nostyra then scans when you first start it. Later versions install over it without asking again, and uninstalling leaves your library, saves and settings alone. The portable zip works as before. [How to install](https://github.com/vivusk/nostyra/blob/v0.8.0/docs/user-guide.md#install-windows).

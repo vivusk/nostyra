@@ -3,9 +3,10 @@ name: Release
 # Actions → Release → Run workflow (from any branch) → version, headline.
 # 1. prepare: checks dev (versions, release notes, new tag), makes one commit on main with
 #    dev's exact tree (same model as scripts/release.ps1), tags it, pushes main + tag.
-# 2. windows / macos: build from that tag (portable zip; signed + notarized universal DMG).
+# 2. windows / macos: build from that tag (portable zip + installer; signed + notarized
+#    universal DMG).
 # 3. publish: GitHub Release "Nostyra <version> — <headline>", body = release notes file
-#    without its first heading, assets = zip + dmg.
+#    without its first heading, assets = zip + installer + dmg.
 # A failed build after prepare: fix it on CI side and use "Re-run failed jobs" (the tag
 # already exists, so re-running the whole workflow stops at prepare).
 #
@@ -16,8 +17,8 @@ name: Release
 # ANDROID_UPLOAD_KEYSTORE_BASE64 (base64 of the upload keystore), ANDROID_UPLOAD_KEYSTORE_PASSWORD,
 # ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD.
 #
-# Test build only: `git push origin dev:release-test` builds the zip + signed DMG of that
-# commit (download from the run's Artifacts); no main commit, tag or Release.
+# Test build only: `git push origin dev:release-test` builds the zip, installer and signed DMG
+# of that commit (download from the run's Artifacts); no main commit, tag or Release.
 on:
   push:
     branches: [release-test]
@@ -113,6 +114,9 @@ jobs:
       - name: Build portable zip
         shell: pwsh
         run: ./scripts/build-portable.ps1
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
       - name: List the Nostyra cores in the zip
         shell: pwsh
         run: |
@@ -122,7 +126,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/Nostyra-*-windows-x64-portable.zip
+          path: |
+            dist/Nostyra-*-windows-x64-portable.zip
+            dist/Nostyra-*-windows-x64-setup.exe
           if-no-files-found: error
 
   macos:
@@ -292,4 +298,5 @@ jobs:
             --title "Nostyra $VERSION — $HEADLINE" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-windows-x64-portable.zip" \
+            "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-windows-x64-setup.exe" \
             "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-macos-universal.dmg"

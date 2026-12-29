@@ -83,10 +83,12 @@ Invoke-Git tag -a $tag $commit -m $message | Out-Null
 Write-Host "release: main -> $($commit.Substring(0, 7)) ($message), tag $tag" -ForegroundColor Green
 Write-Host ''
 Write-Host 'Next steps:'
-Write-Host '  1. Build the zip (dev has the same tree as the release commit):'
+Write-Host '  1. Build the zip, then the installer from it (dev has the same tree as the release commit):'
 Write-Host '       powershell -File scripts/build-portable.ps1'
+Write-Host '       powershell -File scripts/build-installer.ps1'
 Write-Host '  2. Push only main and the tag:'
 Write-Host "       git push origin main $tag"
 Write-Host "  3. GitHub -> Releases -> Draft a new release -> tag $tag,"
 Write-Host "     paste docs/release-notes-v$Version.md, attach dist/Nostyra-$Version-windows-x64-portable.zip"
+Write-Host "     and dist/Nostyra-$Version-windows-x64-setup.exe,"
 Write-Host "     and the macOS DMG from scripts/release-macos.sh"
