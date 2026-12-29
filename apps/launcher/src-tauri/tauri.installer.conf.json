@@ -1,0 +1,29 @@
+{
+  "mainBinaryName": "Nostyra",
+  "bundle": {
+    "publisher": "Nostyra",
+    "homepage": "https://nostyra.com",
+    "resources": {
+      "../../../third-party/libretro-database/*": null,
+      "../../../third-party/libretro-database/metadat/": null,
+      "../../../third-party/slang-shaders/": null,
+      "../../../target/installer/payload/nostyra-runner.exe": "nostyra-runner.exe",
+      "../../../target/installer/payload/vcruntime140.dll": "vcruntime140.dll",
+      "../../../target/installer/payload/vcruntime140_1.dll": "vcruntime140_1.dll",
+      "../../../target/installer/payload/msvcp140.dll": "msvcp140.dll",
+      "../../../target/installer/payload/RELEASE-NOTES.md": "RELEASE-NOTES.md",
+      "../../../target/installer/payload/libretro-database/": "libretro-database/",
+      "../../../target/installer/payload/shaders/": "shaders/",
+      "../../../target/installer/payload/licenses/": "licenses/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "windows-installer/installer.nsi",
+        "installerHooks": "windows-installer/nostyra-installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["English"]
+      }
+    }
+  }
+}

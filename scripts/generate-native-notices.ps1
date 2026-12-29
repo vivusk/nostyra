@@ -1,6 +1,6 @@
 # Writes the licence texts of the native C/C++ libraries compiled into the Nostyra
 # executables (vendored inside -sys crates, so cargo-about's crate-level scan misses
-# them) and notes for the other files the portable zip ships.
+# them) and notes for the other files the portable zip and the Windows installer ship.
 # Usage: .\scripts\generate-native-notices.ps1 -OutFile <path>\THIRD-PARTY-NATIVE.txt
 # Called by build-portable.ps1. Reads crate sources from the cargo registry (Cargo.lock
 # versions; run a cargo build or `cargo fetch` first).
@@ -96,6 +96,27 @@ nostyra_*_libretro.dll - Nostyra's own emulator cores, part of Nostyra
 No other emulator core (such as Snes9x or Genesis Plus GX) is included: those are
 downloaded from the libretro buildbot on first use, each under its own licence. Core
 system files, BIOS files and games are not included either.
+'@)
+
+# setup.exe / uninstall.exe. The MIT text is the one of the Tauri CLI that builds them.
+$tauriLicence = Join-Path $repoRoot 'apps\launcher\node_modules\@tauri-apps\cli\LICENSE-MIT'
+if (-not (Test-Path $tauriLicence)) { throw "licence file missing: $tauriLicence (run npm ci in apps\launcher)" }
+[void]$out.AppendLine(@'
+================================================================================
+Windows installer only (setup.exe / uninstall.exe)
+--------------------------------------------------
+Tauri NSIS installer template (modified) and the nsis_tauri_utils plugin - Apache-2.0 OR MIT.
+  https://github.com/tauri-apps/tauri  https://github.com/tauri-apps/nsis-tauri-utils
+  nsis_tauri_utils: Copyright (c) 2019 - 2022 Tauri Programme within The Commons
+  Conservancy, under the same MIT terms as the template:
+'@)
+[void]$out.AppendLine('-' * 80)
+[void]$out.AppendLine((Get-Content -Raw -Encoding utf8 $tauriLicence).TrimEnd())
+[void]$out.AppendLine('-' * 80)
+[void]$out.AppendLine(@'
+NSIS (Nullsoft Scriptable Install System), Copyright (C) 1999-2026 Contributors -
+  zlib/libpng licence; its LZMA compression module: Common Public License 1.0, with an
+  exception that permits linking. Used unmodified. https://nsis.sourceforge.io/License
 '@)
 
 $dir = Split-Path -Parent $OutFile
