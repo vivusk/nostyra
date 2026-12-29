@@ -37,7 +37,9 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 ## iPhone, iPad and Android
 
 - **Seven new systems** (experimental): Nintendo DS, Nintendo 64, Dreamcast, PSP, GameCube, Wii and PlayStation 2, each with touch controls. They are demanding: older devices may be too slow. On iPhone and iPad only light GameCube, Wii and PlayStation 2 games can reach full speed.
-- **More save states sync.** With cloud saves on, slots 0–9 of Nostyra's cores go between your phone and your computers for the cartridge systems, PlayStation, Nintendo DS and Nintendo 64. For the larger systems only the in-game saves sync.
+- **Arrange the touch controls your way.** Move or hide any button, also save, load and fast-forward, and move or resize the picture. Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch controls**. Menu can be moved but not hidden.
+- **The right buttons for every system.** NES, Game Boy, Game Boy Advance, Sega and Atari games now show the buttons of their own controller, with its names, instead of those of the SNES. The Atari 2600 and 7800 also show the switches of the console.
+- **Save states of every system sync.** With cloud saves on, slots 0–9 and the resume points of Nostyra's cores go between your phone and your computers. If you left a game on two devices before they synced, the newer resume point is used and the other is kept as a backup.
 - **PlayStation memory card 2 is kept** on iPhone and iPad. Saves on the second card were lost when you left the game.
 - The touch stick reacts at once when your thumb comes down beside its middle and stays there.
 - On Android, a slow start of a game no longer causes short gaps in the sound for the rest of it.
@@ -46,6 +48,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 ## Nostyra Online
 
 - **Seven new systems** (experimental), the same as on phones. GameCube, Wii and PlayStation 2 need a browser with WebGPU and a fast computer.
+- **Cloud saves** (experimental), through a local folder that a sync app such as iCloud Drive, OneDrive or Dropbox shares with your other devices. In-game saves, save states and resume points of every system go between the browser, computers and phones. This needs Chrome or Edge 137 or newer; Google Drive cannot be connected directly in the browser yet. [How to turn it on](https://github.com/vivusk/nostyra/blob/v0.8.0/docs/user-guide.md#cloud-saves-in-the-browser).
 - **Shared save states.** With the same Data folder, the browser and the desktop app use the same save states and resume points of Nostyra's cores.
 - In-game saves are written before the larger resume point, so a full browser storage no longer costs you your progress.
 
