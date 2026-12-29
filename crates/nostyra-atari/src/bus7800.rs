@@ -229,6 +229,29 @@ impl Bus {
         self.timer.rebase((clocks + self.timer_phase) / CYCLE);
         self.timer_phase = (clocks + self.timer_phase) % CYCLE;
         self.memory.finish_frame();
+        self.show_registers();
+    }
+
+    /// Puts the registers and RIOT's RAM into the view for achievements, as ProSystem has them:
+    /// what the program would read, and of MARIA what was written last. The timer is left out.
+    fn show_registers(&mut self) {
+        let maria = &self.maria;
+        let [zones_low, zones_high] = maria.zones.to_le_bytes();
+        let view = self.memory.view();
+        for pin in 0..6 {
+            view[0x08 + usize::from(pin)] = self.controls.input(pin);
+        }
+        view[0x20..0x40].copy_from_slice(&maria.colors);
+        // MSTAT: a frame ends after its picture.
+        view[0x28] = 0x80;
+        view[0x2C] = zones_high;
+        view[0x30] = zones_low;
+        view[0x34] = maria.zone.characters;
+        view[0x3C] = maria.zone.control;
+        for port in 0..4 {
+            view[0x280 + usize::from(port)] = self.controls.port(port);
+        }
+        view[0x480..0x500].copy_from_slice(&self.riot_ram);
     }
 }
 
@@ -336,6 +359,36 @@ mod tests {
             bus.write(address, 0, 10);
             assert_eq!(bus.time(10), 40 + 2 * longer, "writing {address:X}");
         }
+    }
+
+    #[test]
+    fn achievements_see_the_registers() {
+        let mut bus = bus();
+        for (address, value) in [
+            (0x21, 0x48), // A colour,
+            (0x2C, 0x18), // the list of zones,
+            (0x30, 0x10),
+            (0x34, 0xA0), // the characters
+            (0x3C, 0x40), // and CTRL.
+            (0x281, 0x0F),
+            (0x280, 0x05),
+            (0x485, 7),
+        ] {
+            bus.write(address, value, 0);
+        }
+        bus.controls.pads[0] = 1; // The first player holds the button.
+        bus.finish_frame(263 * LINE);
+        let view = bus.memory.view();
+        assert_eq!(view[0x08..0x0E], [0, 0, 0, 0, 0, 0x80]);
+        assert_eq!(
+            [0x21, 0x28, 0x2C, 0x30, 0x34, 0x3C].map(|at| view[at]),
+            [0x48, 0x80, 0x18, 0x10, 0xA0, 0x40]
+        );
+        assert_eq!(view[0x280..0x284], [0xF5, 0x0F, 0xFF, 0]);
+        assert_eq!(view[0x485], 7);
+        // RAM and what the program reads are as before.
+        assert_eq!(view[0x40..0x100], [0; 0xC0]);
+        assert_eq!(bus.read(0x0C, 0), 0);
     }
 
     #[test]

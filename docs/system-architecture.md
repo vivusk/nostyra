@@ -549,6 +549,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 ### 3.14 Own Atari core (`crates/nostyra-atari`)
 - Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; the processor is §3.10's `nostyra-cpu-6502` with the decimal mode on. Written from hardware documentation; Stella and ProSystem are compared only from the outside.
 - One core, two consoles (`Console` in `libretro_core.rs`). `.a26` is the 2600 and `.a78` the 7800. For any other name (`.bin`) the content decides: an A78 header, or the signature at the end that the 7800 asks of its cartridges (`cart7800/header.rs`).
+- Achievements on the 7800 see the address space at the end of each frame. Registers are shown as ProSystem shows them (`Bus::show_registers`): buttons, joysticks and switches as the program reads them, MARIA's as written last; the timer is left out.
 - Shared by both: RIOT's timer (`riot.rs`), TIA's sound channels (`tia/audio.rs`), `idle_loop.rs`. A 7800 in 2600 mode is simply the 2600.
 - 2600 (`console2600.rs`, `src/tia`):
   - TIA is brought up to date when the processor writes to it, reads a collision, or a line ends. A line is five sets of 160 bits, one per object; collisions and colours come from those, eight pixels at a time (`line_bits.rs`, `draw.rs`). A line that is the same as in the last frame is not drawn again.
