@@ -4,6 +4,9 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+
+## 2026-12-29 — v0.8.0
+- Release v0.8.0 (`docs/release-notes-v0.8.0.md`).
 - build(windows): **NSIS installer** for one user, without administrator rights (`scripts/build-installer.ps1`), beside the portable zip and with the same files. At the first setup it asks for the data folder and, optionally, the ROM folder; an upgrade asks nothing. It does not install or uninstall while a game runs, and uninstalling keeps the library and saves. `scripts/test-windows-installer.ps1` tests install, upgrade, running game and uninstall; the Release workflow builds and attaches the installer.
 - feat(windows): Nostyra adds and scans the ROM folder chosen in the installer on first start. If that folder is gone, the setup asks for one.
 - feat(launcher): Warn when the folder picked as data folder is a cloud-save sync folder (it contains `nostyra-cloud`), in Settings and in the first-run setup.
