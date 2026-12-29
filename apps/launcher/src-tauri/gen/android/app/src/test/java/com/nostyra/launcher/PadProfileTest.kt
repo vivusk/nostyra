@@ -14,6 +14,19 @@ class PadProfileTest {
         }
     }
 
+    @Test fun theSystemSaysWhichButtonsThereAre() {
+        val kinds = mapOf(
+            "NES" to PadKind.TWO_BUTTONS, "GB" to PadKind.TWO_BUTTONS, "GBC" to PadKind.TWO_BUTTONS,
+            "GBA" to PadKind.GBA, "SNES" to PadKind.SNES, "MD" to PadKind.MEGA_DRIVE, "SMS" to PadKind.MASTER_SYSTEM,
+            "GG" to PadKind.GAME_GEAR, "SG" to PadKind.MASTER_SYSTEM, "2600" to PadKind.ATARI_2600,
+            "7800" to PadKind.ATARI_7800, "Lynx" to PadKind.LYNX,
+        )
+        // One core plays several systems, and one system plays on two cores.
+        for ((label, kind) in kinds) for (core in listOf("nostyra_sega", "genesis-plus-gx")) {
+            assertEquals(label, kind, padProfile("/lib/libnostyra_$core.so", label).kind)
+        }
+    }
+
     @Test fun otherCoresKeepThePixelAspect() {
         for (core in listOf("mesen", "nostyra_nes", "nostyra_gba", "nostyra_lynx")) {
             assertNull(core, profile(core).displayAspect)

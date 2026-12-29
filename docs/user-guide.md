@@ -578,7 +578,7 @@ shows the buttons of one system at a time (NES, GB, GBC: B, A, Select, Start, D-
 L and R; PlayStation has the full pad with L2 / R2 — Cross = B, Circle = A, Square = Y, Triangle = X — and L3, R3 and the 8 stick rows, which on a computer only Nostyra PS1 uses;
 Mega Drive rows read `A (Y)`, `B (B)`, `C (A)`, `X (L)`, `Y (X)`, `Z (R)`, `Mode (Select)`, Start — the
 system's button name with the shared RetroPad name in brackets; Master System / Game Gear / SG-1000:
-`1 (B)`, `2 (A)`, Start, on the Master System `Pause (Start)`; Nintendo 64 has 18 rows: `A (B)`, `B (Y)`,
+`1 (B)`, `2 (A)`, Start, on the Master System and SG-1000 `Pause (Start)`; Nintendo 64 has 18 rows: `A (B)`, `B (Y)`,
 `Z (L2)`, `L (L)`, `R (R)`, Start, D-pad, `Stick Up (Left stick ↑)` … and `C-Up (Right stick ↑)` … — the stick rows have no
 gamepad default because the pad's own sticks feed the analog axes); Dreamcast has `A (B)`, `B (A)`, `X (Y)`, `Y (X)`, Start, D-pad, `LT (L2)`, `RT (R2)` and the 4 left-stick rows (the system's button name with the shared RetroPad name in brackets); PSP has `✕ (B)`, `○ (A)`, `□ (Y)`, `△ (X)`, Select, Start, D-pad, `L (L)`, `R (R)` and the 4 left-stick rows `Stick Up` … `Stick Right`; Nintendo DS has B, A, Y, X, Select, Start, D-pad, L, R, `Touch (stick cursor) (R2)`, `Microphone (blow) (L3)`, `Swap screens (R3)` and `Cursor Up` … `Cursor Right` (right stick). GameCube has A, B, X, Y, Start, D-pad, `Z (R)`, `L (L2)`, `R (R2)`, `L (light press) (L3)`, `R (light press) (R3)`, `Stick …` and `C-Stick …` (right stick); Wii has A, B, `Nunchuk C (X)`, `Nunchuk Z (Y)`, `1 (Start)`, `2 (Select)`, D-pad, `− (L)`, `+ (R)`, `Shake Nunchuk (L2)`, `Shake Remote (R2)`, `Home (R3)`, `Nunchuk Stick …` and `Tilt / Point …` (right stick; it tilts the Remote in Dolphin and moves the pointer in Nostyra GameCube). Atari 2600 has `Fire (B)`, `Game Select (Select)`, `Game Reset (Start)`, `Left difficulty A (L)`, `Left difficulty B (L2)`, `Right difficulty A (R)`, `Right difficulty B (R2)`, `Colour (L3)`, `B/W (R3)` and the D-pad; Atari 7800 has `Button 1 (B)`, `Button 2 (A)`, `Reset (X)`, Select, `Pause (Start)`, `Left difficulty (hold = A) (L)`, `Right difficulty (hold = A) (R)` and the D-pad; Atari Lynx has A, B, `Option 1 (L)`, `Option 2 (R)`, `Pause (Start)` and the D-pad; PlayStation 2 has the DualShock 2: `Cross (B)`, `Circle (A)`, `Square (Y)`, `Triangle (X)`, Select, Start, D-pad, `L1 (L)`, `R1 (R)`, `L2 (L2)`, `R2 (R2)`, `L3 (L3)`, `R3 (R3)` and the 8 stick rows `Left Stick Up` … `Right Stick Right`. L3 / R3 (stick clicks) exist on the DS, GameCube, Wii, Atari 2600, PlayStation 2 and, with Nostyra PS1, PlayStation; keyboard has no default for them. The Turbo A shortcut fires RetroPad A,
 which is C on the Mega Drive, B on the Dreamcast, ○ on the PSP, Circle on the PlayStation 2, A on the GameCube and Wii, Button 2 on the Atari 7800 and nothing on the Nintendo 64 and Atari 2600.
@@ -619,6 +619,13 @@ sticks only while **ANALOG** is on; while it is off, the left one is the D-pad. 
 flipping the silent switch mutes game sound, and incoming calls, backgrounding,
 or unplugging headphones pause the game, flush battery saves, and write a resume
 point automatically.
+
+**Touch buttons on phones** are those of the system's own controller, with its names, and no others: A, B, Select and
+Start on the NES, Game Boy and Game Boy Color, with L and R on the Game Boy Advance; 1, 2 and Pause on the Master
+System and SG-1000, 1, 2 and Start on the Game Gear; A, B, C, X, Y, Z, Mode and Start on the Mega Drive (games for three buttons
+take no notice of the others). The Atari consoles show their switches, too: on the 2600 Select, Reset, the left and right
+difficulty (A and B) and Colour / B/W, on the 7800 Select, Reset, Pause and the two difficulty switches (hold for A). The
+Lynx has A, B, Option 1, Option 2 and Pause.
 
 ### Resume
 

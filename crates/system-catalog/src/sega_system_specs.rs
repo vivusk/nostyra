@@ -73,7 +73,7 @@ pub const SMS: SystemSpec = SystemSpec {
     thumbnails_repo: "Sega_-_Master_System_-_Mark_III",
     thumbnails_folder: "Sega - Master System - Mark III",
     pad_actions: SEGA_8BIT_PAD_ACTIONS,
-    pad_labels: &[("b", "1"), ("a", "2"), ("start", "Pause")],
+    pad_labels: PAUSE_ON_THE_CONSOLE_LABELS,
     analog_sticks: AnalogSticks::None,
     analog_triggers: false,
     touch_screen: None,
@@ -98,7 +98,7 @@ pub const GG: SystemSpec = SystemSpec {
     thumbnails_repo: "Sega_-_Game_Gear",
     thumbnails_folder: "Sega - Game Gear",
     pad_actions: SEGA_8BIT_PAD_ACTIONS,
-    pad_labels: SEGA_8BIT_PAD_LABELS,
+    pad_labels: &[("b", "1"), ("a", "2")],
     analog_sticks: AnalogSticks::None,
     analog_triggers: false,
     touch_screen: None,
@@ -123,7 +123,7 @@ pub const SG1000: SystemSpec = SystemSpec {
     thumbnails_repo: "Sega_-_SG-1000",
     thumbnails_folder: "Sega - SG-1000",
     pad_actions: SEGA_8BIT_PAD_ACTIONS,
-    pad_labels: SEGA_8BIT_PAD_LABELS,
+    pad_labels: PAUSE_ON_THE_CONSOLE_LABELS,
     analog_sticks: AnalogSticks::None,
     analog_triggers: false,
     touch_screen: None,
@@ -131,6 +131,6 @@ pub const SG1000: SystemSpec = SystemSpec {
     web_core: Some(WEB_GENESIS_PLUS_GX),
 };
 
-/// Button 1 / Button 2 / Start (Pause on the Master System) + D-pad.
+/// Button 1 / Button 2 / Start (Pause on the Master System and SG-1000) + D-pad.
 const SEGA_8BIT_PAD_ACTIONS: &[&str] = &["b", "a", "start", "up", "down", "left", "right"];
-const SEGA_8BIT_PAD_LABELS: &[(&str, &str)] = &[("b", "1"), ("a", "2")];
+const PAUSE_ON_THE_CONSOLE_LABELS: &[(&str, &str)] = &[("b", "1"), ("a", "2"), ("start", "Pause")];

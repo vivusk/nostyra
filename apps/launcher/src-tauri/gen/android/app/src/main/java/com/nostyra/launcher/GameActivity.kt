@@ -350,7 +350,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         PadKind.N64, PadKind.DREAMCAST, PadKind.PSP, PadKind.GAMECUBE, PadKind.PS2,
                         PadKind.WII, PadKind.WII_REMOTE, PadKind.WII_SIDEWAYS -> sendSticks(buttons)
                         PadKind.DS -> dualScreen.beforeFrame(buttons)
-                        PadKind.SNES -> {}
+                        PadKind.SNES, PadKind.TWO_BUTTONS, PadKind.GBA, PadKind.MEGA_DRIVE, PadKind.MASTER_SYSTEM,
+                        PadKind.GAME_GEAR, PadKind.ATARI_2600, PadKind.ATARI_7800, PadKind.LYNX -> {}
                     }
                     wiiRemote.beforeFrame(buttons)
                     val frame = GameSession.nativeFrame(inputMask, video, normalAudio)

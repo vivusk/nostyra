@@ -7,8 +7,14 @@ private const val GREEN = 0xff7fd7a8.toInt()
 private const val RED = 0xffff8f8f.toInt()
 internal const val YELLOW = 0xfff5c86b.toInt()
 
+private val PLAIN_PADS = setOf(
+    PadKind.MEGA_DRIVE, PadKind.MASTER_SYSTEM, PadKind.GAME_GEAR, PadKind.ATARI_2600, PadKind.ATARI_7800, PadKind.LYNX,
+)
+
 /** The buttons of a Wii Remote are plain: all in the accent of the pad. */
-internal fun PadControl.color(kind: PadKind): Int = if (kind.isWii) ACCENT else when (this) {
+internal fun PadControl.color(kind: PadKind): Int = if (kind.isWii) ACCENT else if (kind in PLAIN_PADS) {
+    if (this == PadControl.SELECT || this == PadControl.START) PadStyle.SOFT_TEXT else PadStyle.TEXT
+} else when (this) {
     PadControl.X -> when (kind) {
         PadKind.DREAMCAST -> GREEN
         PadKind.GAMECUBE -> PadStyle.TEXT
@@ -37,6 +43,16 @@ internal fun PadControl.color(kind: PadKind): Int = if (kind.isWii) ACCENT else 
 
 /** For a screen reader. "Shake" alone does not say which hand. */
 internal fun PadControl.spokenLabel(kind: PadKind): String = when {
+    kind == PadKind.ATARI_2600 -> when (this) {
+        PadControl.L -> "Left difficulty A"
+        PadControl.L2 -> "Left difficulty B"
+        PadControl.R -> "Right difficulty A"
+        PadControl.R2 -> "Right difficulty B"
+        PadControl.GRAY -> "Black and white"
+        else -> label(kind)
+    }
+    kind == PadKind.ATARI_7800 && this == PadControl.L -> "Left difficulty, hold for A"
+    kind == PadKind.ATARI_7800 && this == PadControl.R -> "Right difficulty, hold for A"
     !kind.isWii || this != PadControl.L2 && this != PadControl.R2 -> label(kind)
     this == PadControl.L2 && kind == PadKind.WII -> "Shake the Nunchuk"
     else -> "Shake the Remote"

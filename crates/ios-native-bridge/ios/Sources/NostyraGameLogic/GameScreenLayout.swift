@@ -127,12 +127,11 @@ public struct GameScreenLayout: Equatable, Sendable {
         default: shoulder = false
         }
         let fontSize: Float
-        if placement.hitPadY > 0 && !shoulder {
+        if placement.hitPadY > 0 && (!shoulder || placement.shape == .pill) {
             // A single sign would be hard to see.
             fontSize = placement.control.label(for: kind).count == 1 ? 16 : 11
-        } else if placement.shape == .round && shoulder {
-            // The only round ones have a word on them.
-            fontSize = 12
+        } else if placement.shape == .round && placement.control.label(for: kind).count > 1 {
+            fontSize = kind.isWiiRemote ? 12 : placement.w / 4
         } else if placement.shape == .round && kind != .snes && !playStation {
             fontSize = placement.w / 3
         } else if placement.shape == .round && playStation {

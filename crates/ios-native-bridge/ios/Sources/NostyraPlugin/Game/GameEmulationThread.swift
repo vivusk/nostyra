@@ -537,7 +537,8 @@ final class GameEmulationThread {
                     nostyra_game_sticks(lx, ly, rx, ry)
                     wiiRemote?.beforeFrame(controls: controls)
                 case .ds: dualScreen.beforeFrame(controls: controls)
-                case .snes: break
+                case .snes, .twoButtons, .gba, .megaDrive, .masterSystem, .gameGear, .atari2600, .atari7800, .lynx:
+                    break
                 }
                 let buttons = controls.buttons()
                 let ok = nostyra_game_frame(buttons, renderVideo, normalAudio)

@@ -7,6 +7,26 @@ extension PadControl {
         switch (kind, self) {
         case (.ps1, .l), (.ps2, .l): return "L1"
         case (.ps1, .r), (.ps2, .r): return "R1"
+        case (.megaDrive, .y): return "A"
+        case (.megaDrive, .b): return "B"
+        case (.megaDrive, .a): return "C"
+        case (.megaDrive, .l): return "X"
+        case (.megaDrive, .x): return "Y"
+        case (.megaDrive, .r): return "Z"
+        case (.megaDrive, .select): return "Mode"
+        case (.masterSystem, .b), (.gameGear, .b), (.atari7800, .b): return "1"
+        case (.masterSystem, .a), (.gameGear, .a), (.atari7800, .a): return "2"
+        case (.masterSystem, .start), (.atari7800, .start), (.lynx, .start): return "Pause"
+        case (.atari2600, .b): return "Fire"
+        case (.atari2600, .start), (.atari7800, .x): return "Reset"
+        case (.atari2600, .l): return "Left A"
+        case (.atari2600, .l2): return "Left B"
+        case (.atari2600, .r): return "Right A"
+        case (.atari2600, .r2): return "Right B"
+        case (.atari7800, .l): return "Left diff"
+        case (.atari7800, .r): return "Right diff"
+        case (.lynx, .l): return "Option 1"
+        case (.lynx, .r): return "Option 2"
         case (.n64, .l2): return "Z"
         case (.n64, .b): return "A"
         case (.n64, .y): return "B"
@@ -45,6 +65,13 @@ extension PadControl {
         case (.wiiNunchuk, .l2): return "Shake the Nunchuk"
         case (.wiiNunchuk, .r2), (.wiiRemote, .r2), (.wiiSideways, .l2), (.wiiSideways, .r2):
             return "Shake the Remote"
+        case (.atari2600, .l): return "Left difficulty A"
+        case (.atari2600, .l2): return "Left difficulty B"
+        case (.atari2600, .r): return "Right difficulty A"
+        case (.atari2600, .r2): return "Right difficulty B"
+        case (.atari2600, .gray): return "Black and white"
+        case (.atari7800, .l): return "Left difficulty, hold for A"
+        case (.atari7800, .r): return "Right difficulty, hold for A"
         case (.gameCube, .stickR): return "C stick"
         case (.wiiSideways, .stickR): return "Tilt the Remote"
         case (.ps1, .stickL), (.ps2, .stickL): return "Left stick, press for L3"
@@ -76,6 +103,10 @@ extension PadControl {
         let text = GameScreenLayout.textColor
         // A Wii Remote is plain.
         if kind.isWiiRemote { return bit == nil ? text : kind.accent }
+        let plain: [PadKind] = [.megaDrive, .masterSystem, .gameGear, .atari2600, .atari7800, .lynx]
+        if plain.contains(kind) {
+            return self == .select || self == .start ? GameScreenLayout.softTextColor : text
+        }
         switch self {
         case .x: return kind == .gameCube ? text : kind == .dreamcast ? Self.green : Self.blue
         case .y: return kind == .gameCube ? text : kind == .dreamcast ? Self.yellow : Self.green

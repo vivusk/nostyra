@@ -156,7 +156,11 @@ fn sega_pads_and_labels() {
         );
     }
     assert_eq!(GENESIS.pad_labels[0], ("y", "A"));
-    assert_eq!(SMS.pad_labels.last(), Some(&("start", "Pause")));
+    // The consoles have Pause on their case, the Game Gear has Start.
+    for spec in [SMS, SG1000] {
+        assert_eq!(spec.pad_labels.last(), Some(&("start", "Pause")));
+    }
+    assert_eq!(GG.pad_labels.len(), 2);
     for spec in ALL_SYSTEMS {
         for (action, label) in spec.pad_labels {
             assert!(spec.pad_actions.contains(action), "{}: {action}", spec.id);
@@ -165,6 +169,29 @@ fn sega_pads_and_labels() {
     }
     for spec in [SNES, NES, GB, GBC, GBA, PSX] {
         assert!(spec.pad_labels.is_empty(), "{}", spec.id);
+    }
+}
+
+/// The phones find the touch buttons of these systems by the label. One they do not know gets the
+/// buttons of the SNES.
+#[test]
+fn phones_know_the_label_of_every_system_with_a_simple_pad() {
+    let kotlin = include_str!(
+        "../../../apps/launcher/src-tauri/gen/android/app/src/main/java/com/nostyra/launcher/PadProfile.kt"
+    );
+    let swift =
+        include_str!("../../ios-native-bridge/ios/Sources/NostyraGameLogic/PadProfile.swift");
+    let own_pad = [PSX.id, "ps2", "nds", "n64", "dreamcast", "psp", "gc", "wii"];
+    for spec in ALL_SYSTEMS {
+        if spec.id == SNES.id || own_pad.contains(&spec.id) {
+            continue;
+        }
+        let label = spec.short_label;
+        assert!(
+            kotlin.contains(&format!("\"{label}\" to PadKind.")),
+            "{label}"
+        );
+        assert!(swift.contains(&format!("\"{label}\": .")), "{label}");
     }
 }
 

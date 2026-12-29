@@ -7,11 +7,53 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
     SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu"),
     SAVE_STATE("Quick save"), LOAD_STATE("Quick load"),
     SCREEN_SIZE("Screen sizes"), MIC("Blow into the microphone", 14), HOME("Home", 15),
+    // Switches of an Atari 2600.
+    COLOUR("Colour", 14), GRAY("B/W", 15),
     // The C buttons lie above the bits of a RetroPad; mobile_touch_controls.rs knows them.
     C_UP("C up", 16), C_DOWN("C down", 17), C_LEFT("C left", 18), C_RIGHT("C right", 19);
 
     fun label(kind: PadKind): String = when (kind) {
-        PadKind.SNES, PadKind.DS -> label
+        PadKind.SNES, PadKind.TWO_BUTTONS, PadKind.GBA, PadKind.DS -> label
+        PadKind.MEGA_DRIVE -> when (this) {
+            Y -> "A"
+            B -> "B"
+            A -> "C"
+            L -> "X"
+            X -> "Y"
+            R -> "Z"
+            SELECT -> "Mode"
+            else -> label
+        }
+        PadKind.MASTER_SYSTEM, PadKind.GAME_GEAR -> when (this) {
+            B -> "1"
+            A -> "2"
+            START -> if (kind == PadKind.MASTER_SYSTEM) "Pause" else label
+            else -> label
+        }
+        PadKind.ATARI_2600 -> when (this) {
+            B -> "Fire"
+            START -> "Reset"
+            L -> "Left A"
+            L2 -> "Left B"
+            R -> "Right A"
+            R2 -> "Right B"
+            else -> label
+        }
+        PadKind.ATARI_7800 -> when (this) {
+            B -> "1"
+            A -> "2"
+            X -> "Reset"
+            START -> "Pause"
+            L -> "Left diff"
+            R -> "Right diff"
+            else -> label
+        }
+        PadKind.LYNX -> when (this) {
+            L -> "Option 1"
+            R -> "Option 2"
+            START -> "Pause"
+            else -> label
+        }
         PadKind.PS1, PadKind.PS2, PadKind.PSP -> when (this) {
             L -> if (kind == PadKind.PSP) label else "L1"
             R -> if (kind == PadKind.PSP) label else "R1"
@@ -72,6 +114,13 @@ internal fun padLayout(kind: PadKind, portrait: Boolean, view: ScreenView = Scre
         PadKind.WII -> return wiiUprightLayout(portrait, nunchuk = true)
         PadKind.WII_REMOTE -> return wiiUprightLayout(portrait, nunchuk = false)
         PadKind.WII_SIDEWAYS -> return wiiSidewaysLayout(portrait)
+        PadKind.TWO_BUTTONS -> return twoButtonLayout(portrait)
+        PadKind.GBA -> return gameBoyAdvanceLayout(portrait)
+        PadKind.MEGA_DRIVE -> return megaDriveLayout(portrait)
+        PadKind.MASTER_SYSTEM, PadKind.GAME_GEAR -> return segaTwoButtonLayout(portrait)
+        PadKind.ATARI_2600 -> return atari2600Layout(portrait)
+        PadKind.ATARI_7800 -> return atari7800Layout(portrait)
+        PadKind.LYNX -> return lynxLayout(portrait)
         PadKind.SNES -> {}
     }
     val p = Zone.PORTRAIT

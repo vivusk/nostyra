@@ -2,6 +2,16 @@ import Foundation
 
 public enum PadKind: CaseIterable, Equatable, Hashable, Sendable {
     case snes
+    /// NES, Game Boy and Game Boy Color.
+    case twoButtons
+    case gba
+    case megaDrive
+    /// Master System and SG-1000.
+    case masterSystem
+    case gameGear
+    case atari2600
+    case atari7800
+    case lynx
     case ps1
     case ds
     case n64
@@ -58,6 +68,14 @@ public struct PadProfile: Equatable, Sendable {
     }
 }
 
+/// By `short_label` in crates/system-catalog, as the choice of a core changes no buttons. Their
+/// buttons are `pad_actions` there.
+private let simplePads: [String: PadKind] = [
+    "NES": .twoButtons, "GB": .twoButtons, "GBC": .twoButtons, "GBA": .gba,
+    "MD": .megaDrive, "SMS": .masterSystem, "GG": .gameGear, "SG": .masterSystem,
+    "2600": .atari2600, "7800": .atari7800, "Lynx": .lynx,
+]
+
 /// Resolves the touch pad profile from a core id (e.g. `"snes9x"`, `"pcsx-rearmed"`) or library path.
 /// All cores of a system get the same pad and shape: the SNES, PS1, N64, Dreamcast, PS2 and GameCube ones fill a 4:3 screen, so changing the core keeps the picture's shape.
 /// `grip`: only matters to a game of the Wii.
@@ -90,7 +108,7 @@ public func padProfile(core: String?, systemLabel: String?, grip: WiiGrip = .nun
         wiiGrip = cleanLabel == "Wii" ? grip : nil
         kind = wiiGrip?.pad ?? .gameCube
     } else {
-        kind = .snes
+        kind = cleanLabel.flatMap { simplePads[$0] } ?? .snes
     }
     // The PSP has a wide screen of its own.
     let onTelevision = [.ps1, .n64, .dreamcast, .ps2, .gameCube].contains(kind) || isOne(of: ["snes9x", "nostyra_snes"])

@@ -29,6 +29,35 @@ class PadLayoutsTest {
         }
     }
 
+    /** `pad_actions` and `pad_labels` of crates/system-catalog, in short words. */
+    @Test fun simplePadsHaveTheButtonsOfTheirConsoleAndNoOthers() {
+        val pads = mapOf(
+            PadKind.TWO_BUTTONS to mapOf(0 to "B", 8 to "A", 2 to "Select", 3 to "Start"),
+            PadKind.GBA to mapOf(0 to "B", 8 to "A", 10 to "L", 11 to "R", 2 to "Select", 3 to "Start"),
+            PadKind.SNES to mapOf(
+                0 to "B", 1 to "Y", 8 to "A", 9 to "X", 10 to "L", 11 to "R", 2 to "Select", 3 to "Start",
+            ),
+            PadKind.MEGA_DRIVE to mapOf(
+                1 to "A", 0 to "B", 8 to "C", 10 to "X", 9 to "Y", 11 to "Z", 2 to "Mode", 3 to "Start",
+            ),
+            PadKind.MASTER_SYSTEM to mapOf(0 to "1", 8 to "2", 3 to "Pause"),
+            PadKind.GAME_GEAR to mapOf(0 to "1", 8 to "2", 3 to "Start"),
+            PadKind.ATARI_2600 to mapOf(
+                0 to "Fire", 2 to "Select", 3 to "Reset", 10 to "Left A", 12 to "Left B", 11 to "Right A",
+                13 to "Right B", 14 to "Colour", 15 to "B/W",
+            ),
+            PadKind.ATARI_7800 to mapOf(
+                0 to "1", 8 to "2", 9 to "Reset", 2 to "Select", 3 to "Pause", 10 to "Left diff", 11 to "Right diff",
+            ),
+            PadKind.LYNX to mapOf(0 to "B", 8 to "A", 10 to "Option 1", 11 to "Option 2", 3 to "Pause"),
+        )
+        for ((kind, buttons) in pads) for (portrait in listOf(true, false)) {
+            val controls = padLayout(kind, portrait).map { it.control }
+            assertEquals("$kind", buttons, controls.filter { it.bit != null }.associate { it.bit!! to it.label(kind) })
+            assertTrue(PadControl.DPAD in controls && PadControl.FAST_FORWARD in controls)
+        }
+    }
+
     @Test fun nintendoPadsHaveEveryButtonOfTheirConsole() {
         fun bits(kind: PadKind, portrait: Boolean, view: ScreenView = ScreenView.EQUAL) =
             padLayout(kind, portrait, view).mapNotNull { it.control.bit }.sorted()

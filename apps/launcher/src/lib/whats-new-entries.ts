@@ -108,6 +108,18 @@ export const RELEASE_NEWS: ReleaseNews = {
       ],
     },
     {
+      id: "touch-buttons",
+      kind: "improved",
+      title: "The right touch buttons for every system",
+      summary: "Each system shows its own buttons and no others.",
+      only: ["android", "ios"],
+      details: [
+        "NES, Game Boy, Game Boy Advance, Sega and Atari games used to have the buttons of the SNES. Now you see those of the system that you play, with the names they have there, and with fewer buttons there is room for larger ones.",
+        "The Mega Drive has A, B, C, X, Y, Z, Mode and Start. Games made for three buttons ignore the others.",
+        "The Atari 2600 and 7800 also show the switches of the console, such as Select, Reset and the difficulty.",
+      ],
+    },
+    {
       id: "small-states",
       kind: "improved",
       title: "Much smaller save states",

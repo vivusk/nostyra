@@ -1,12 +1,19 @@
 package com.nostyra.launcher
 
 internal enum class PadKind {
-    SNES, PS1, PS2, DS, N64, DREAMCAST, PSP, GAMECUBE,
+    SNES,
+    /** NES, Game Boy and Game Boy Color. */
+    TWO_BUTTONS,
+    GBA, MEGA_DRIVE,
+    /** Master System and SG-1000. */
+    MASTER_SYSTEM,
+    GAME_GEAR,
+    ATARI_2600, ATARI_7800, LYNX, PS1, PS2, DS, N64, DREAMCAST, PSP, GAMECUBE,
     /** The Remote with a Nunchuk, alone, and held sideways; see [WiiGrip]. */
     WII, WII_REMOTE, WII_SIDEWAYS;
 
     /** In a low window the pad shrinks until it fits under the picture. */
-    val fitsLowWindows get() = this != SNES && this != PS1 && this != PS2 && this != DS
+    val fitsLowWindows get() = this == N64 || this == DREAMCAST || this == PSP || this == GAMECUBE || isWii
 
     val isWii get() = this == WII || this == WII_REMOTE || this == WII_SIDEWAYS
 
@@ -32,6 +39,14 @@ private val PSP_CORES = listOf("nostyra_psp")
 private val GAMECUBE_CORES = listOf("nostyra_gamecube")
 /** GameCube and Wii have one core. This is `WII.short_label` in crates/system-catalog. */
 private const val WII_LABEL = "Wii"
+/** By `short_label` in crates/system-catalog, as the choice of a core changes no buttons. Their
+ *  buttons are `pad_actions` there. */
+private val SIMPLE_PADS = mapOf(
+    "NES" to PadKind.TWO_BUTTONS, "GB" to PadKind.TWO_BUTTONS, "GBC" to PadKind.TWO_BUTTONS,
+    "GBA" to PadKind.GBA, "MD" to PadKind.MEGA_DRIVE, "SMS" to PadKind.MASTER_SYSTEM,
+    "GG" to PadKind.GAME_GEAR, "SG" to PadKind.MASTER_SYSTEM,
+    "2600" to PadKind.ATARI_2600, "7800" to PadKind.ATARI_7800, "Lynx" to PadKind.LYNX,
+)
 
 /** [grip]: what the player chose, in case it is a Wii game. */
 internal fun padProfile(corePath: String?, systemLabel: String?, grip: WiiGrip = WiiGrip.NUNCHUK): PadProfile {
@@ -46,7 +61,7 @@ internal fun padProfile(corePath: String?, systemLabel: String?, grip: WiiGrip =
         isOneOf(PSP_CORES) -> PadKind.PSP
         wii -> grip.kind
         isOneOf(GAMECUBE_CORES) -> PadKind.GAMECUBE
-        else -> PadKind.SNES
+        else -> SIMPLE_PADS[systemLabel] ?: PadKind.SNES
     }
     val accent = if (kind.looksLikePlayStation) PLAYSTATION_ACCENT else ACCENT
     // The PSP has a wide screen of its own.

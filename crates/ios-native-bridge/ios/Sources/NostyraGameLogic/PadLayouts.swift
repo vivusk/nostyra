@@ -26,6 +26,9 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
     case cRight
     /// The Wii Remote's own button, and not the click of a stick.
     case home
+    /// Switches of an Atari 2600.
+    case colour
+    case gray
 
     public var label: String {
         switch self {
@@ -53,6 +56,8 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .cLeft: return "C left"
         case .cRight: return "C right"
         case .home: return "Home"
+        case .colour: return "Colour"
+        case .gray: return "B/W"
         }
     }
 
@@ -68,12 +73,12 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .b: return PadButtonBit.b.rawValue
         case .select: return PadButtonBit.select.rawValue
         case .start: return PadButtonBit.start.rawValue
-        case .mic: return PadButtonBit.l3.rawValue
+        case .mic, .colour: return PadButtonBit.l3.rawValue
         case .cUp: return PadButtonBit.cUp.rawValue
         case .cDown: return PadButtonBit.cDown.rawValue
         case .cLeft: return PadButtonBit.cLeft.rawValue
         case .cRight: return PadButtonBit.cRight.rawValue
-        case .home: return PadButtonBit.r3.rawValue
+        case .home, .gray: return PadButtonBit.r3.rawValue
         default: return nil
         }
     }
@@ -158,6 +163,13 @@ public func padLayout(kind: PadKind, portrait: Bool, view: ScreenView = .equal) 
     case .wiiNunchuk: return wiiUprightLayout(below: portrait, nunchuk: true)
     case .wiiRemote: return wiiUprightLayout(below: portrait, nunchuk: false)
     case .wiiSideways: return wiiSidewaysLayout(below: portrait)
+    case .twoButtons: return twoButtonLayout(portrait: portrait)
+    case .gba: return gameBoyAdvanceLayout(portrait: portrait)
+    case .megaDrive: return megaDriveLayout(portrait: portrait)
+    case .masterSystem, .gameGear: return segaTwoButtonLayout(portrait: portrait)
+    case .atari2600: return atari2600Layout(portrait: portrait)
+    case .atari7800: return atari7800Layout(portrait: portrait)
+    case .lynx: return lynxLayout(portrait: portrait)
     case .snes: break
     }
     let p = Zone.portrait

@@ -33,6 +33,37 @@ final class PadLayoutsTests: XCTestCase {
         }
     }
 
+    /// `pad_actions` and `pad_labels` of crates/system-catalog, in short words.
+    func testSimplePadsHaveTheButtonsOfTheirConsoleAndNoOthers() {
+        let twoButtons = [0: "B", 8: "A", 2: "Select", 3: "Start"]
+        let pause = [0: "1", 8: "2", 3: "Pause"]
+        let pads: [String: [Int: String]] = [
+            "NES": twoButtons, "GB": twoButtons, "GBC": twoButtons,
+            "GBA": [0: "B", 8: "A", 10: "L", 11: "R", 2: "Select", 3: "Start"],
+            "SNES": [0: "B", 1: "Y", 8: "A", 9: "X", 10: "L", 11: "R", 2: "Select", 3: "Start"],
+            "MD": [1: "A", 0: "B", 8: "C", 10: "X", 9: "Y", 11: "Z", 2: "Mode", 3: "Start"],
+            "SMS": pause, "SG": pause, "GG": [0: "1", 8: "2", 3: "Start"],
+            "2600": [
+                0: "Fire", 2: "Select", 3: "Reset", 10: "Left A", 12: "Left B", 11: "Right A",
+                13: "Right B", 14: "Colour", 15: "B/W",
+            ],
+            "7800": [
+                0: "1", 8: "2", 9: "Reset", 2: "Select", 3: "Pause", 10: "Left diff", 11: "Right diff",
+            ],
+            "Lynx": [0: "B", 8: "A", 10: "Option 1", 11: "Option 2", 3: "Pause"],
+        ]
+        // One core plays several systems, and one system plays on two cores.
+        for (label, buttons) in pads { for core in ["nostyra_sega", "genesis-plus-gx"] {
+            let kind = padProfile(core: core, systemLabel: label).kind
+            for portrait in [true, false] {
+                let controls = padLayout(kind: kind, portrait: portrait).map(\.control)
+                let shown = controls.compactMap { control in control.bit.map { ($0, control.label(for: kind)) } }
+                XCTAssertEqual(Dictionary(uniqueKeysWithValues: shown), buttons, label)
+                XCTAssertTrue(controls.contains(.dpad) && controls.contains(.fastForward))
+            }
+        } }
+    }
+
     func testPlayStationTriggersAreBuiltAndPlacedInBothOrientations() {
         let ps1 = padProfile(core: "pcsx-rearmed", systemLabel: nil)
         let snes = padProfile(core: "snes9x", systemLabel: nil)
@@ -157,7 +188,7 @@ final class PadLayoutsTests: XCTestCase {
         XCTAssertEqual(ps1.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001)
 
         let gba = padProfile(core: "mgba", systemLabel: "GBA")
-        XCTAssertEqual(gba.kind, .snes)
+        XCTAssertEqual(gba.kind, .gba)
         XCTAssertNil(gba.displayAspect)
 
         let ps1Path = padProfile(core: "/Frameworks/pcsx-rearmed_libretro.framework/pcsx-rearmed_libretro", systemLabel: " ")
