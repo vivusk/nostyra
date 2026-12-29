@@ -30,13 +30,13 @@ pub struct SyncScope {
     /// "Also sync save states": `slotN.*` / `auto.*` (desktop, `web-` and
     /// `nostyra-` stems).
     pub sync_states: bool,
-    /// Android restricts sync to in-game saves and compatible numbered slots. Of a PSP
+    /// A phone: restricts sync to in-game saves and the states other devices can load. Of a PSP
     /// memory stick that is what `ipc_protocol::memory_stick_save` calls a save: the rest
     /// stays in the cloud, and would need a [`LateName`] to join later.
     pub android: bool,
-    /// Read only with `android`: the numbered slots of our own cores
-    /// (`nostyra-slotN.*`), which play the same everywhere, whatever `sync_states` says
-    /// about the slots of the system's standard core.
+    /// Read only with `android`: the states of our own cores (`nostyra-slotN.*`,
+    /// `nostyra-auto.*`), which play the same everywhere, whatever `sync_states` says
+    /// about those of the system's standard core.
     pub own_core_states: bool,
     /// Only `<plain name>.json` files of at most 4 KiB at the folder root (the core choices);
     /// the other flags then do not matter.
@@ -121,8 +121,10 @@ impl SyncScope {
     fn includes(&self, group: LateName) -> bool {
         match group {
             LateName::States => !self.android && self.sync_states,
-            LateName::Slots => self.android && self.sync_states,
-            LateName::OwnCoreSlots => self.android && self.own_core_states,
+            LateName::Slots | LateName::Resume => self.android && self.sync_states,
+            LateName::OwnCoreSlots | LateName::OwnCoreResume => {
+                self.android && self.own_core_states
+            }
             LateName::OwnCoreClock | LateName::CardFiles => self.android,
         }
     }
@@ -148,6 +150,10 @@ pub enum LateName {
     Slots,
     /// Phone: `nostyra-slotN.*`
     OwnCoreSlots,
+    /// Phone: `auto.*`
+    Resume,
+    /// Phone: `nostyra-auto.*`
+    OwnCoreResume,
     /// Phone: `rtc.nostyra.bin`
     OwnCoreClock,
     /// Phone: memory cards named after the game (`ipc_protocol::CARD_FILE_ENDINGS`)
@@ -155,10 +161,12 @@ pub enum LateName {
 }
 
 impl LateName {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::States,
         Self::Slots,
         Self::OwnCoreSlots,
+        Self::Resume,
+        Self::OwnCoreResume,
         Self::OwnCoreClock,
         Self::CardFiles,
     ];
@@ -168,11 +176,22 @@ impl LateName {
             Some(Self::OwnCoreClock)
         } else if is_card_file_name(path) {
             Some(Self::CardFiles)
-        } else if is_numbered_slot(path) {
-            Some(Self::Slots)
+        } else if let Some(own) = path.strip_prefix(OWN_CORE_STATE_PREFIX) {
+            Self::of_state(own, Self::OwnCoreSlots, Self::OwnCoreResume)
         } else {
-            let own = path.strip_prefix(OWN_CORE_STATE_PREFIX)?;
-            is_numbered_slot(own).then_some(Self::OwnCoreSlots)
+            Self::of_state(path, Self::Slots, Self::Resume)
+        }
+    }
+
+    /// `path`: without the prefix of our own cores.
+    fn of_state(path: &str, slots: Self, resume: Self) -> Option<Self> {
+        let (stem, ext) = path.rsplit_once('.')?;
+        if !STATE_SLOT_FILE_EXTS.contains(&ext) {
+            None
+        } else if stem == StateSlotId::Auto.file_stem() {
+            Some(resume)
+        } else {
+            is_numbered_slot(path).then_some(slots)
         }
     }
 }
@@ -208,7 +227,7 @@ fn is_numbered_slot(path: &str) -> bool {
 /// A save-state slot file at the folder root: `<stem>.<state|json|png>` where the
 /// stem is a [`StateSlotId`] stem, optionally with the prefix of the web edition or of
 /// our own cores.
-fn is_state_slot_file(name: &str) -> bool {
+pub(crate) fn is_state_slot_file(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
     };
@@ -363,12 +382,19 @@ mod tests {
             ("User/Cache/nostyra-gamecube.pipelines", false, false),
             ("slot1.state", true, false),
             ("slot1.json", true, false),
+            ("auto.state", true, false),
+            ("auto.json", true, false),
+            ("auto.png", false, false),
+            ("web-auto.state", false, false),
             ("nostyra-slot1.state", false, true),
             ("nostyra-slot9.json", false, true),
             ("nostyra-slot1.png", false, false),
             ("slot1.png", false, false),
             ("nostyra-slot10.state", false, false),
-            ("nostyra-auto.state", false, false),
+            ("nostyra-auto.state", false, true),
+            ("nostyra-auto.json", false, true),
+            ("nostyra-auto.png", false, false),
+            ("nested/nostyra-auto.state", false, false),
             ("nostyra-web-slot1.state", false, false),
             ("nostyra-nostyra-slot1.state", false, false),
             ("nested/nostyra-slot1.state", false, false),
@@ -401,20 +427,23 @@ mod tests {
             assert_eq!(scope(true, false).in_scope(path, 1), slots, "{path}");
             assert_eq!(scope(false, true).in_scope(path, 1), own, "{path}");
         }
-        use LateName::{CardFiles, OwnCoreClock, OwnCoreSlots, Slots};
+        use LateName::{CardFiles, OwnCoreClock, OwnCoreResume, OwnCoreSlots, Resume, Slots};
         assert_eq!(
             scope(true, false).late_names(),
-            [Slots, OwnCoreClock, CardFiles].into()
+            [Slots, Resume, OwnCoreClock, CardFiles].into()
         );
         assert_eq!(
             scope(false, true).late_names(),
-            [OwnCoreSlots, OwnCoreClock, CardFiles].into()
+            [OwnCoreSlots, OwnCoreResume, OwnCoreClock, CardFiles].into()
         );
         let phone = scope(true, true);
         for path in ["save.srm", "rtc.bin", "content.eeprom", "slot10.state"] {
             assert_eq!(phone.late_name(path), None, "{path}");
         }
-        assert_eq!(phone.late_name("auto.state"), None);
+        // Groups of their own: a phone whose app did not sync resume points yet has recorded
+        // the slots, and must not take a missing resume point for a deleted one.
+        assert_eq!(phone.late_name("auto.state"), Some(Resume));
+        assert_eq!(phone.late_name("nostyra-auto.json"), Some(OwnCoreResume));
     }
 
     #[test]

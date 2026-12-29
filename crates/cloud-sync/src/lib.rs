@@ -42,6 +42,7 @@ pub use providers::{
 mod received_files;
 mod remote_blob_gc;
 mod remote_case_alias_filter;
+mod resume_point_conflicts;
 mod secret_string;
 mod sync_base_update;
 mod sync_commit_finish;

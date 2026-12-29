@@ -388,17 +388,11 @@ fn android_drive_slots_require_compatible_core() {
         assert_eq!(phone.read(&b, "save.srm").unwrap(), b"pc");
         assert_eq!(phone.read(&b, "slot0.state"), None);
         assert_eq!(sync(true), SyncGameResult::Synced);
-        for path in [
-            "auto.state",
-            "web-slot0.state",
-            "slot10.state",
-            "other.bin",
-            "slot0.png",
-        ] {
+        for path in ["web-slot0.state", "slot10.state", "other.bin", "slot0.png"] {
             assert_eq!(phone.read(&b, path), None);
         }
         let shared = system.id != NES.id;
-        for path in ["slot0.state", "slot0.json"] {
+        for path in ["slot0.state", "slot0.json", "auto.state"] {
             assert_eq!(
                 phone.read(&b, path),
                 shared.then(|| b"pc".to_vec()),

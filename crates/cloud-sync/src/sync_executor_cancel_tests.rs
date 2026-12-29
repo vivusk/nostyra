@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::providers::fake_cloud_provider::{FakeCloudProvider, FakeOp};
 use crate::sync_outcome::{SyncOptions, SyncUnitError};
+use crate::sync_progress::SyncProgress;
 use crate::sync_test_harness::Pc;
 
 fn manifest_path(pc: &Pc) -> String {
@@ -112,4 +113,67 @@ fn cancel_between_download_chunks_of_a_big_blob() {
     assert!(b.read(&ub, "slot1.state").is_none());
     assert!(b.staging_empty(&ub));
     assert_eq!(b.base(&ub), None);
+}
+
+/// Before play the time runs out during a large state: the in-game save is there already,
+/// nothing is taken for deleted, and the next sync brings the state.
+#[test]
+fn before_play_the_saves_arrive_ahead_of_the_states() {
+    for known in [false, true] {
+        let fake = Arc::new(FakeCloudProvider::new());
+        let (a, b) = (Pc::new("PC-A"), Arc::new(Pc::new("PC-B")));
+        let (ua, ub) = (a.game("G"), b.game("G"));
+        let files = ["save.srm", "nostyra-auto.state", "nostyra-slot1.state"];
+        let mut versions = vec![b"v2"];
+        if known {
+            versions.insert(0, b"v1");
+        }
+        for version in versions {
+            if version == b"v2" && known {
+                b.sync_ok(&*fake, &ub);
+            }
+            for file in files {
+                a.write(&ua, file, version);
+            }
+            a.sync_ok(&*fake, &ua);
+        }
+        let (pc, fired) = (Arc::clone(&b), AtomicBool::new(false));
+        fake.set_hook(Some(Arc::new(move |seen, path| {
+            let is_state = seen == FakeOp::Read && path.ends_with(".state");
+            if is_state && !fired.swap(true, Ordering::SeqCst) {
+                pc.progress.cancel();
+            }
+        })));
+        let stopped = b.sync(&*fake, &ub, SyncOptions::pull_only()).unwrap_err();
+        assert!(matches!(stopped, SyncUnitError::Cancelled), "{stopped}");
+        fake.set_hook(None);
+        assert_eq!(b.read(&ub, "save.srm").unwrap(), b"v2");
+        let old = known.then(|| b"v1".to_vec());
+        assert_eq!(b.read(&ub, "nostyra-auto.state"), old);
+
+        // Another job, after the game: played on with the save of the cloud.
+        let mut b = Arc::into_inner(b).unwrap();
+        b.progress = SyncProgress::new();
+        b.write(&ub, "save.srm", b"v3");
+        let after = b.sync_ok(&*fake, &ub);
+        assert_eq!(after.pulled, files[1..]);
+        assert_eq!(after.pushed, ["save.srm"]);
+        assert!(after.deleted_remote.is_empty());
+        assert_eq!(b.read(&ub, "nostyra-auto.state").unwrap(), b"v2");
+    }
+}
+
+#[test]
+fn a_pull_before_play_brings_everything_when_there_is_time() {
+    let fake = FakeCloudProvider::new();
+    let (a, b) = (Pc::new("PC-A"), Pc::new("PC-B"));
+    let (ua, ub) = (a.game("G"), b.game("G"));
+    for file in ["save.srm", "slot1.state"] {
+        a.write(&ua, file, b"v1");
+    }
+    a.sync_ok(&fake, &ua);
+    let pulled = b.sync(&fake, &ub, SyncOptions::pull_only()).unwrap();
+    assert_eq!(pulled.pulled, ["save.srm", "slot1.state"]);
+    assert!(pulled.skipped_busy.is_empty());
+    assert!(b.sync_ok(&fake, &ub).pulled.is_empty());
 }

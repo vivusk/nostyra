@@ -105,7 +105,7 @@ pub(crate) fn apply_newer_wins(
     })
 }
 
-fn resolve_each(mut plan: SyncPlan, choose: impl Fn(&Conflict) -> Choice) -> SyncPlan {
+pub(crate) fn resolve_each(mut plan: SyncPlan, choose: impl Fn(&Conflict) -> Choice) -> SyncPlan {
     for conflict in std::mem::take(&mut plan.conflicts) {
         let choice = choose(&conflict);
         let list = match (choice, conflict.kind) {

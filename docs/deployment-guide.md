@@ -119,25 +119,25 @@ the way down. The stick of a controller is not read on Android here either.
 Dreamcast discs have about 1 GB, so the app reads them where they are, for scanning and for play. This works in folders on the
 device and on its SD card. A folder of a cloud app on Android needs free space for a copy of the disc; without it the app
 says so. iOS clones the files, which takes no space on the device's own storage, but does on a USB drive. If the card is pulled out during play, the game is told
-that there is no disc. The four memory cards sync like other in-game saves. Save states have 29 MB each and stay on
-the device: they neither go to a sync destination nor come from one. Rewind is off, and a game of several discs plays the disc that was started.
+that there is no disc. The four memory cards sync like other in-game saves, and so do save states
+(29 MB each before packing). Rewind is off, and a game of several discs plays the disc that was started.
 No BIOS file is needed.
 
 PSP has the stick and D-pad of the Dreamcast layout, ✕ ○ □ △, L and R, Select and Start, and a picture in the console's
 shape. The stick of a controller is not read on Android here either. Games of up to 4 GiB are read where they are, under
-the same conditions as Dreamcast discs. The in-game saves of a game sync, each as a whole; updates and add-ons do not, and save
-states (about 37 MB each) stay on the device. Rewind is off. Encrypted games do not start:
+the same conditions as Dreamcast discs. The in-game saves of a game sync, each as a whole; updates and add-ons do not. Save
+states sync, too (about 37 MB each before packing). Rewind is off. Encrypted games do not start:
 [limits](user-guide.md#nostyra-psp-experimental).
 
 GameCube has touch controls after the console's controller, with a C stick; L and R always go all the way down. The sticks of
 a controller are not read on Android here either. Discs are read where they are, under the same conditions as Dreamcast discs. The
-memory card syncs; save states (about 48 MB each) stay on the device. Rewind is off, and the picture always has the console's
+memory card and the save states sync (about 48 MB each before packing). Rewind is off, and the picture always has the console's
 resolution: [limits](user-guide.md#nostyra-gamecube-experimental).
 
 PlayStation 2 has the touch controls of the PlayStation, with both sticks always on. For the Wii the in-game menu has a row
 **Controls**: Remote with Nunchuk, Remote, sideways Remote, or a GameCube controller. Each has touch controls of its own, and
 the choice is kept for each game. With the first two a finger on the picture points. The sticks of a controller are not read on Android here
-either. The PlayStation 2 card and the Wii saves sync; save states (about 51 and 100 MB each) stay on the device, and rewind is
+either. The PlayStation 2 card, the Wii saves and the save states sync (about 51 and 100 MB each before packing), and rewind is
 off. Discs are read where they are. Android copies no file of more than 4 GiB, so a larger disc plays only from the device or its SD card.
 Limits: [PlayStation 2](user-guide.md#nostyra-ps2-experimental), [Wii](user-guide.md#wii-games-with-nostyra-gamecube-experimental).
 
@@ -197,9 +197,9 @@ Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
 Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation, Dreamcast, GameCube and PlayStation 2 (Nostyra PS2's and Nostyra GameCube's, not the files of PCEE2 and Dolphin), and the saves of PSP and Wii games.
-Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast, Nostyra PSP, Nostyra GameCube and Nostyra PS2 (29 to about 100 MB each).
+Android automatically includes numbered slots 0–9 and resume points of Snes9x, Genesis Plus GX and all Nostyra cores.
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
-Android excludes resume points, web states and other cores' states. Thumbnails stay local.
+Android excludes web states and other cores' states. Thumbnails stay local.
 
 #### Set up a folder with Syncthing
 

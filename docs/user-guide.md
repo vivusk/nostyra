@@ -100,15 +100,17 @@ and dismisses the result after 5 seconds. There is also a background pass at sta
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
 On desktop, **Also sync save states** (default on) adds slots and the resume point. When you turn it on again, the
 states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
-Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
-Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
-[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, the PSP, the GameCube, the Wii and the PlayStation 2, whose states
-have 29 to about 100 MB each and stay on the phone. Their in-game saves sync: the memory cards of the Dreamcast,
+Android and iOS always sync slots 0–9 and the resume point: those of the
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system, and those of the other cores of SNES, Mega Drive /
+Genesis, Master System, Game Gear and SG-1000. Local slots are shared across accounts. The states of the newest consoles are
+large, so before a game the in-game save is downloaded first: if the time runs out during a state, you play with the newest
+save, and the state follows after the game. In-game saves of every system sync, too: the memory cards of the Dreamcast,
 of [Nostyra GameCube](#nostyra-gamecube-experimental) and of [Nostyra PS2](#nostyra-ps2-experimental), the
 [saves of a Wii game](#wii-games-with-nostyra-gamecube-experimental) (not the files of Dolphin and PCEE2), and the saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
 games sync between computers only. When you first turn cloud saves on on a phone, the PSP saves already on it are
 copied into those of the account.
-Resume points, web states and the states of all other cores are excluded on mobile. PCEE2's PS2 memory cards sync between
+Web states and the states of all other cores are excluded on mobile. If you left a game on two devices before they
+synced, the newer resume point wins without a question, and the older one goes to the backups below. PCEE2's PS2 memory cards sync between
 computers with any PS2 game through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save
 changed on both devices opens a dialog (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to
 `<data folder>/cloud/backups/` (last 5 per game). Builds from source get Google Drive only
@@ -831,7 +833,7 @@ plays the same game files as PCSX ReARMed, which you can choose if a game does n
   controller can, if it is able to vibrate (iPads are not). This is new and nobody has tried it on a real controller or phone yet. There is no switch for it.
 - **Online**: [Experimental](#online-co-op-netplay), desktop only. A room for 3 or 4 players gets a multitap in port 1.
   Without a room there is no multitap, so two can play on one computer.
-- **Android and iOS**: no rewind. Save slots 0–9 sync with your computers, resume points do not.
+- **Android and iOS**: no rewind. Save slots 0–9 and the resume point sync with your computers.
 - **Not yet**: `.sbi` files, so European games with LibCrypt protection do not run; your own BIOS file. Real games
   were tried as `.cue` and `.m3u` only, `.chd` and `.pbp` with test discs.
 

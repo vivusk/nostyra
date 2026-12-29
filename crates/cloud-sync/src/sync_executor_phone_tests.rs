@@ -103,7 +103,10 @@ fn an_updated_phone_downloads_what_was_out_of_its_scope() {
         phone.sync_ok(&cloud, &unit);
         as_an_older_app_left_it(&phone, &unit, &[OWN_SLOT, OWN_CLOCK]);
         let outcome = phone.sync(&cloud, &unit, first).unwrap();
-        assert_eq!(outcome.pulled, [OWN_SLOT, OWN_CLOCK]);
+        // Before play the clock comes first: it belongs to the in-game save.
+        let mut pulled = outcome.pulled;
+        pulled.sort();
+        assert_eq!(pulled, [OWN_SLOT, OWN_CLOCK]);
         assert!(outcome.deleted_remote.is_empty());
         let there = desktop.sync_ok(&cloud, &desktop.game("G"));
         assert!(there.deleted_local.is_empty() && there.pulled.is_empty());
@@ -135,7 +138,7 @@ fn a_first_download_that_could_not_be_placed_is_repeated() {
     assert!(third.deleted_remote.is_empty());
 }
 
-/// Dreamcast on a phone: the memory cards sync both ways, the states of 29 MB do not.
+/// A system whose states no other device can load: only its memory cards sync.
 #[test]
 fn slots_out_of_scope_stay_in_the_cloud_beside_the_cards() {
     const CARDS: [&str; 2] = ["T1401N.A1.bin", "T1401N.B1.bin"];

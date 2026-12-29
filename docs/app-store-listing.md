@@ -64,7 +64,7 @@ PLAY YOUR WAY
 
 YOUR SAVES, YOUR STORAGE
 • Optional save sync through your own Google Drive, or a folder in Files such as iCloud Drive
-• Works with Nostyra on your other devices. For many systems your save states come along too
+• Works with Nostyra on your other devices. Your save states come along too
 • No Nostyra account needed
 
 ACHIEVEMENTS
@@ -91,7 +91,7 @@ Replace it for every version: only what changed on iPhone and iPad since the one
 ```text
 • Nostyra now plays your games on emulator cores of its own. They are new: if a game does not run, choose the other core on the game's page.
 • Seven more systems, each with its own touch controls. The end of the description lists them all. The three most demanding ones play only light games at full speed, on recent models.
-• Save states made with the new cores also work in Nostyra on your other devices. With cloud saves on, slots 0 to 9 sync for most systems.
+• Save states made with the new cores also work in Nostyra on your other devices. With cloud saves on, your slots and the point where Continue picks up sync for every system.
 • A new What's New page shows what changed, with the details of each change.
 ```
 

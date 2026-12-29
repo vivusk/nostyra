@@ -64,7 +64,7 @@ export const RELEASE_NEWS: ReleaseNews = {
         { text: "These systems ask a lot of a device: expect full speed only on strong ones.", only: ["android", "web"] },
         { text: "These systems ask a lot of a device. On iPhone and iPad only light games can reach full speed, and only on recent models.", only: ["ios"] },
         "Wii discs must be decrypted already. Few games have been tried so far, so some may not run.",
-        { text: "Memory cards and Wii saves sync with your cloud saves. Save states stay on this device because of their size.", only: ["android", "ios"] },
+        { text: "Memory cards, Wii saves and save states sync with your cloud saves. The states are large, so the first sync of a game can take a while.", only: ["android", "ios"] },
       ],
     },
     {
@@ -88,7 +88,7 @@ export const RELEASE_NEWS: ReleaseNews = {
       summary: "Start on one device and go on from the same point on another.",
       details: [
         "A save state of a Nostyra core works the same on computers, phones and in the browser.",
-        { text: "With cloud saves on, slots 0 to 9 go between your phone and your computers for cartridge systems, PlayStation, Nintendo DS and Nintendo 64. The states of larger systems stay on the phone.", only: ["android", "ios", "desktop"] },
+        { text: "With cloud saves on, slots 0 to 9 and the point where Continue picks up go between your phones and your computers, for every system.", only: ["android", "ios", "desktop"] },
         { text: "Use the same Data folder as the desktop app, and both see the same save states and resume points.", only: ["web"] },
         { text: "The core you choose for a system follows to your other devices as well.", only: ["android", "ios", "desktop"] },
         "Good to know: on PlayStation, Nintendo DS, Nintendo 64, Dreamcast, GameCube, Wii and PlayStation 2, a state also holds the in-game save. Loading an old state takes that save back to the same moment.",

@@ -1,7 +1,8 @@
 //! Applies a [`crate::SyncPlan`] to one unit safely. Order per attempt:
 //! 1. read the remote manifest (+ rev; absent = nothing committed yet);
 //! 2. snapshot + plan; conflicts without a choice return **before any write**
-//!    (a [`ConflictRule::NewerWins`] unit settles them itself);
+//!    (a [`ConflictRule::NewerWins`] unit settles them itself, and of two resume points
+//!    the newer one wins);
 //! 3. pull: download every pulled file into staging and verify its sha
 //!    (`Transferring`, cancellable), then back up + rename into place
 //!    (`Applying`, ms-scale, not cancellable) — local data is never modified
@@ -20,15 +21,17 @@ use crate::conflict_choice::{apply_choice, apply_newer_wins, ConflictRule};
 use crate::local_file_snapshot::{cloud_files_match_base, snapshot_local_dir};
 use crate::received_files::ReceivedFiles;
 use crate::remote_case_alias_filter::drop_case_aliases;
+use crate::resume_point_conflicts::settle_resume_points;
 use crate::sync_base_update::next_base;
 use crate::sync_outcome::{
     SyncContext, SyncDirection, SyncOptions, SyncOutcome, SyncStatus, SyncUnitError,
 };
 use crate::sync_progress::SyncPhase;
 use crate::sync_remote_state::{cloud_backup_refs, conflict_set, ConflictSet};
+use crate::sync_scope::is_state_slot_file;
 use crate::sync_staging::UnitStaging;
 use crate::sync_unit::SyncUnit;
-use crate::three_way_sync_planner::plan_sync;
+use crate::three_way_sync_planner::{plan_sync, SyncPlan};
 use crate::whole_stick_saves::{has_interrupted_stick_write, leave_out_saves};
 
 /// Restarts allowed after a lost race before the unit ends as `Busy`.
@@ -69,7 +72,10 @@ fn run_with_restart(
 ) -> Result<(), SyncUnitError> {
     let key = unit.key();
     let mut chosen = None; // conflicts the choice was given for (first attempt)
-    for attempt in 0..=MAX_RESTARTS {
+    let mut attempt = 0;
+    // Before play the time is short, and states can be large: the in-game saves come first.
+    let mut saves_first = options.direction == SyncDirection::PullOnly && options.choice.is_none();
+    while attempt <= MAX_RESTARTS {
         let received = match options.conflict_rule {
             ConflictRule::AskUser => ReceivedFiles::default(),
             ConflictRule::NewerWins => ReceivedFiles::load(ctx.data_root, &key)?,
@@ -87,14 +93,19 @@ fn run_with_restart(
             received,
             unclear_saves: BTreeSet::new(),
         };
-        let step = run.run(options, attempt == 0, &mut chosen);
+        let step = run.run(options, attempt == 0, saves_first, &mut chosen);
         if let Err(err) = staging.discard() {
             tracing::warn!(target: "cloud_sync", "{key}: cannot clear staging: {err}");
         }
         match step? {
             Step::Done => return Ok(()),
             Step::Restart => {
-                tracing::info!(target: "cloud_sync", "{key}: manifest moved, restarting")
+                tracing::info!(target: "cloud_sync", "{key}: manifest moved, restarting");
+                attempt += 1;
+            }
+            Step::StatesLeft => {
+                saves_first = false;
+                outcome.skipped_busy.clear(); // tried again with the states
             }
         }
     }
@@ -102,10 +113,26 @@ fn run_with_restart(
     Ok(())
 }
 
-/// Whether an attempt finished or lost a race.
+/// Takes the downloads of save states out of a plan that has others as well.
+fn take_out_states(plan: &mut SyncPlan) -> Vec<String> {
+    let (states, saves): (Vec<_>, Vec<_>) = std::mem::take(&mut plan.pull)
+        .into_iter()
+        .partition(|path| !path.contains('/') && is_state_slot_file(path));
+    if saves.is_empty() {
+        plan.pull = states;
+        return Vec::new();
+    }
+    plan.pull = saves;
+    states
+}
+
+/// How an attempt ended.
 pub(crate) enum Step {
     Done,
+    /// It lost a race.
     Restart,
+    /// The in-game saves are in place, the save states were left for another run.
+    StatesLeft,
 }
 
 /// One attempt at one unit.
@@ -128,10 +155,13 @@ impl UnitRun<'_, '_> {
     /// `chosen` = the conflicts `options.choice` answered on the first attempt: after
     /// a restart (another PC just committed) the choice applies only to exactly
     /// those conflicts, anything new goes back to the user as `NeedsChoice`.
+    /// `saves_first`: with both to download, apply the in-game saves alone, so that they are
+    /// there when the job is stopped during the states.
     fn run(
         &mut self,
         options: SyncOptions,
         first: bool,
+        saves_first: bool,
         chosen: &mut Option<ConflictSet>,
     ) -> Result<Step, SyncUnitError> {
         self.ctx.progress.set_phase(SyncPhase::Transferring);
@@ -165,7 +195,11 @@ impl UnitRun<'_, '_> {
         if options.conflict_rule == ConflictRule::NewerWins {
             let (base, remote) = (base.as_ref(), remote.planned.as_ref());
             plan = apply_newer_wins(plan, &snapshot, &self.received, base, remote);
-        } else if !plan.conflicts.is_empty() {
+        } else {
+            let (dir, remote) = (self.unit.local_dir(), remote.planned.as_ref());
+            plan = settle_resume_points(plan, dir, &snapshot, remote);
+        }
+        if !plan.conflicts.is_empty() {
             let set = conflict_set(&plan.conflicts, remote.planned.as_ref());
             let answered = first || chosen.as_ref() == Some(&set);
             let Some(choice) = options.choice.filter(|_| answered) else {
@@ -176,12 +210,18 @@ impl UnitRun<'_, '_> {
             *chosen = Some(set);
             plan = apply_choice(plan, choice);
         }
+        let states_left = match saves_first {
+            true => take_out_states(&mut plan),
+            false => Vec::new(),
+        };
         let cloud_backups = cloud_backup_refs(&plan, base.as_ref(), remote.planned.as_ref());
         if let Some(broken) = self.download(&remote, &plan)? {
             return self.remote_inconsistent(&remote, broken, pull_only);
         }
         crate::late_blob_wait::clear_on_success(self.ctx, self.unit)?;
-        let applied = self.apply_pull(&plan)?;
+        let mut applied = self.apply_pull(&plan)?;
+        // To the base they are files that could not be placed yet.
+        applied.skipped.extend_from_slice(&states_left);
         if let Some(manifest) = &remote.planned {
             if options.conflict_rule == ConflictRule::NewerWins && !applied.pulled.is_empty() {
                 let root = self.ctx.data_root;
@@ -200,6 +240,9 @@ impl UnitRun<'_, '_> {
                 );
                 self.ctx.bases.save(self.unit, &next)?;
             }
+        }
+        if !states_left.is_empty() {
+            return Ok(Step::StatesLeft);
         }
         if pull_only {
             return Ok(Step::Done);

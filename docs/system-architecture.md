@@ -142,17 +142,26 @@ account-specific containers under `android-states/`.
 Cartridge save and RTC writes use a recoverable checkpoint before sync.
 Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM,
 the memory cards of PlayStation, Dreamcast, GameCube and PlayStation 2, `wii-saves.bin`, and the saves on the PSP's memory stick (only those: no add-ons,
-and one save as one unit, see *One save of a memory stick* in §5.1). Android automatically syncs numbered slots 0–9
-for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`) for every system
-they play, whichever core is chosen, except the Dreamcast, the PSP, the GameCube, the Wii and the PlayStation 2 (`SaveStateQuality::TooLarge`). Local slots are
-shared across accounts, except for Lynx, PlayStation and PSP, whose save folders are per account. Resume points, web states and other cores’ states stay outside
+and one save as one unit, see *One save of a memory stick* in §5.1). Phones automatically sync numbered slots 0–9 and the resume point (`auto.*`)
+for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`, `nostyra-auto.*`) for every system
+they play, whichever core is chosen. Local slots are
+shared across accounts, except for Lynx, PlayStation and PSP, whose save folders are per account. Web states and other cores’ states stay outside
 Android sync. A base manifest also lists cloud files that were out of scope, on phones and on a
 desktop with **Also sync save states** off; its `late_names` field records which groups were in
 scope, so a file the device has never downloaded is pulled, not deleted in the cloud
 (`BaseManifest::knows`). Bases of versions up to 0.7.x lack the field: there a file counts as
 known only if the base recorded its local size and time. A state that was changed while the
-setting was off and differs from the cloud's is a conflict for the user. Google Play services
-authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
+setting was off and differs from the cloud's is a conflict for the user.
+
+Every exit writes the resume point, so two devices often have one each. If only resume points are in
+conflict, the newer one wins on every device without a question (`resume_point_conflicts.rs`: time
+in the sidecar, else of the file) and the other goes to the backups. With an in-game save in conflict
+as well, the user decides about all of them together. Before play (`SyncOptions::pull_only`) the
+executor applies the in-game saves first and downloads states in a second run, so a pull that is
+stopped by the 15 s budget has brought the saves; the states left out are in the base as files that
+could not be placed.
+
+Google Play services authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
 
 For Local folder, `SyncTreePlugin.kt` runs document operations on a background executor.
 `android_sync_tree.rs` transfers data through private scratch files. The Rust document
@@ -884,7 +893,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Sound (`dsp`, `sound.rs`, `stream.rs`): the sound processor runs the game's own program in an interpreter. The core's only knowledge of its ROM is what programs need of it (`dsp/rom.rs`). Music that the drive plays from the disc is mixed in.
 - Memory card (`card.rs`, `card_files.rs`): slot A, 2 MB, `gamecube-card-a.raw` (`OWN_GAMECUBE_CARD_FILE_NAME`), a card as a whole where Dolphin has a file per save. If there is none yet, the core puts Dolphin's `.gci` files of the game onto the new one. It is `CoreSpec::visible_save_file`: resume points know its CRC.
 - Option: `nostyra_gamecube_resolution`, `1x` to `4x`. Phones have no menu for it and play at 1x.
-- Phones: Android reads the disc in place through its descriptor, iOS from a clone. `gamecube-card-a.raw` and `wii-saves.bin` are written with every flush, kept per account (`mobile_save_pair.rs`) and synced; states stay on the phone. Touch controls: `PadLayoutsGameCube.{kt,swift}`, after the console's controller, with a C stick; L and R always go all the way down. For Wii games `PadLayoutsWii.{kt,swift}` have a pad for each way to hold the Remote (`WiiGrip`); the pause menu changes it (`GameSession::grip`, a place in the option's list) and keeps it for each game. A finger on the picture points. The game screen tells the Wii from the GameCube by the system's label.
+- Phones: Android reads the disc in place through its descriptor, iOS from a clone. `gamecube-card-a.raw` and `wii-saves.bin` are written with every flush, kept per account (`mobile_save_pair.rs`) and synced, like the states. Touch controls: `PadLayoutsGameCube.{kt,swift}`, after the console's controller, with a C stick; L and R always go all the way down. For Wii games `PadLayoutsWii.{kt,swift}` have a pad for each way to hold the Remote (`WiiGrip`); the pause menu changes it (`GameSession::grip`, a place in the option's list) and keeps it for each game. A finger on the picture points. The game screen tells the Wii from the GameCube by the system's label.
 - Android copies no file of more than 4 GiB (`LARGEST_COPY` in `mobile_staged_game.rs`), so larger discs of the Wii and the PlayStation 2 have to be opened where they are.
 - Web:
   - *Translated code* (`jit/wasm`): a page cannot write machine code, so blocks become small WebAssembly modules, many at a time. The page compiles them at once and puts their functions into tables (`apps/launcher/src/player/translated-code.ts`); `bridge.rs` is the only `unsafe` part. Instructions seen to reach the locked cache or the gather pipe get code of their own for that (`sites.rs`). The sound processor's programs are translated too (`dsp/translate`), only here: in a page there is no second thread for the drawing.
@@ -926,7 +935,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 ### 3.22 Own PlayStation 2 core (`crates/nostyra-ps2`)
 - Goal: a core beside PCEE2 that needs no BIOS file and no OpenGL, with our own save states, and that can run where PCEE2 cannot: phones and the web. **On the desktop it is the default, with PCEE2 beside it** (experimental); on phones and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; like the GameCube core (§3.21) it translates the console's code and draws with the graphics card.
 - Files: `.iso`, `.cue` / `.bin`, `.cso`, `.zso`, `.chd` through `disc-image`, the first disc of an `.m3u`, and `.elf`.
-- Phones: `ps2-card-1.ps2` is written with every flush, kept per account and synced; states stay on the phone. The touch controls are those of the PlayStation with both sticks always on. On iOS the interpreter plays (`cfg(translates)`, as in §3.21).
+- Phones: `ps2-card-1.ps2` is written with every flush, kept per account and synced, like the states. The touch controls are those of the PlayStation with both sticks always on. On iOS the interpreter plays (`cfg(translates)`, as in §3.21).
 - The console's own system is not in Nostyra and not asked for. `kernel` does what the main processor's system does, and `side/system` what the other processor's system does, both at the level of the calls that programs make, from the public descriptions of homebrew libraries. **Modules that a game brings on its disc run as they are** on that other processor. Of the modules built into the console those for pads (`services/pad.rs`) and memory cards (`services/card`) have an equivalent; the others are said to be loaded and do nothing.
 - Main processor (`ee`), its floating-point unit and the two vector units (`vu`): an interpreter that says what is right, and a translator (`jit`) that agrees with it bit for bit.
   - `jit/translate` is the translator for all machines. It writes with an `Asm` that `jit/arm64`, `jit/x64` and `jit/wasm` each have. x86-64 needs AVX2, BMI2 and LZCNT; other processors keep the interpreter, which is slower than the console in heavy 3D scenes. `cfg(translates)` from `build.rs` names the machines.

@@ -82,8 +82,7 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
 
 /// `scope` for one unit. The core choices are the same few files on every device. For a game
 /// on a phone it depends on the cores the app ships for the system, never on the one chosen
-/// now: choosing another core must not hide files from the sync. States that are too large
-/// for a phone's connection stay on the device (`SaveStateQuality::TooLarge`).
+/// now: choosing another core must not hide files from the sync.
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
     if unit.is_core_choices() {
         return SyncScope {
@@ -101,14 +100,11 @@ pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> Sync
         let shipped = shipped.unwrap_or_default();
         let is_ours =
             |core: &system_catalog::CoreSpec| core.source == system_catalog::CoreSource::Bundled;
-        let states_fit = |core: &system_catalog::CoreSpec| {
-            core.savestates != system_catalog::SaveStateQuality::TooLarge
-        };
-        // `slotN.*` are the standard core's.
-        scope.sync_states &= shipped.iter().any(|core| {
-            !is_ours(core) && system_catalog::mobile_core_shares_states(core.id) && states_fit(core)
-        });
-        scope.own_core_states = shipped.iter().any(|core| is_ours(core) && states_fit(core));
+        // `slotN.*` and `auto.*` are the standard core's.
+        scope.sync_states &= shipped
+            .iter()
+            .any(|core| !is_ours(core) && system_catalog::mobile_core_shares_states(core.id));
+        scope.own_core_states = shipped.iter().any(|core| is_ours(core));
     }
     scope
 }
@@ -340,22 +336,23 @@ mod tests {
             scope_for_unit(phone, &unit)
         };
         let covers = |system: &str, file: &str| scope(system).in_scope(file, 1);
-        // (system, slots of the standard core, slots of our core)
-        for (system, slots, own) in [
-            (SNES.id, true, true),
-            (NES.id, false, true),
-            (PSX.id, false, true),
-            (NDS.id, false, true),
-            (DREAMCAST.id, false, false),
-            (PSP.id, false, false),
-            (GC.id, false, false),
-            (WII.id, false, false),
-            (PS2.id, false, false),
+        // (system, states of the standard core sync)
+        for (system, standard) in [
+            (SNES.id, true),
+            (NES.id, false),
+            (PSX.id, false),
+            (NDS.id, false),
+            (DREAMCAST.id, false),
+            (PSP.id, false),
+            (GC.id, false),
+            (WII.id, false),
+            (PS2.id, false),
         ] {
-            assert_eq!(covers(system, "slot1.state"), slots, "{system}");
-            assert_eq!(covers(system, "nostyra-slot1.state"), own, "{system}");
-            assert_eq!(covers(system, "nostyra-slot1.json"), own, "{system}");
-            assert!(!covers(system, "nostyra-auto.state"), "{system}");
+            assert_eq!(covers(system, "slot1.state"), standard, "{system}");
+            assert_eq!(covers(system, "auto.state"), standard, "{system}");
+            for own in ["slot1.state", "slot1.json", "auto.state", "auto.json"] {
+                assert!(covers(system, &format!("nostyra-{own}")), "{system} {own}");
+            }
             assert!(covers(system, "save.srm") && covers(system, "rtc.nostyra.bin"));
         }
         assert!(covers(PSX.id, ipc_protocol::SECOND_CARD_FILE_NAME));
@@ -369,11 +366,7 @@ mod tests {
         // The scope has no way to see the chosen core, so with `nostyra_nes` chosen
         // `slot1.state` of a NES game stays out as above.
         for system in ANDROID_SYSTEMS {
-            let syncs = scope(system.id).own_core_states;
-            let has_large = [DREAMCAST, PSP, GC, WII, PS2]
-                .map(|large| large.id)
-                .contains(&system.id);
-            assert_eq!(syncs, !has_large, "{}", system.id);
+            assert!(scope(system.id).own_core_states, "{}", system.id);
         }
         let cards = SyncUnit::ps2_memcards(Path::new("data"));
         assert!(!scope_for_unit(phone, &cards).own_core_states);

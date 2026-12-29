@@ -114,14 +114,19 @@ fn mobile_first_sign_in_adopts_own_core_states() {
         "nostyra-slot1.json",
         "slot1.state",
         "nostyra-auto.state",
+        "auto.state",
         "content.eeprom.before-import-nostyra_lynx",
     ] {
         fs::write(local.join(name), name).unwrap();
     }
     adopt_local_save(&local, &assigned, &root.path().join("journal")).unwrap();
-    let adopted = ["nostyra-slot1.json", "nostyra-slot1.state"];
+    let adopted = [
+        "nostyra-auto.state",
+        "nostyra-slot1.json",
+        "nostyra-slot1.state",
+    ];
     assert_eq!(names(&assigned), adopted);
-    assert_eq!(names(&local).len(), 5, "copied, not moved");
+    assert_eq!(names(&local).len(), 6, "copied, not moved");
 }
 
 #[test]
