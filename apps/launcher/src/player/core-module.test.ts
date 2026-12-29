@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { CoreModule, type CoreGlue } from "./core-module.ts";
 
 const here = import.meta.dirname;
@@ -230,7 +231,7 @@ test("the files on the memory stick of the PSP go in and out", { skip: noPsp }, 
 
 /** Its pictures need WebGPU: crates/nostyra-gamecube/examples/web/browser.mjs. */
 test("the GameCube core comes with its glue, and does not start without WebGPU", { skip: !existsSync(`${here}/cores/nostyra_gamecube_libretro.js`) && "core not built" }, async () => {
-  const glue = (await import(`${here}/cores/nostyra_gamecube_libretro.js`)) as CoreGlue;
+  const glue = (await import(pathToFileURL(`${here}/cores/nostyra_gamecube_libretro.js`).href)) as CoreGlue;
   const module = await WebAssembly.compile(readFileSync(`${here}/cores/nostyra_gamecube_libretro.wasm`));
   const game = rom("nostyra-test.dol");
   const core = await CoreModule.create(module, (_, offset, size) => game.subarray(offset, offset + size), glue);

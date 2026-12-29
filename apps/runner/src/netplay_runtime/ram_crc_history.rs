@@ -86,7 +86,7 @@ impl FrameCrcs {
 
     pub(crate) fn prune(&mut self, confirmed: Frame) {
         self.ram.prune(confirmed);
-        self.inputs.prune(confirmed);
+        // The digests stay (up to `CAPACITY`): each one goes on from the one before it.
     }
 
     pub(crate) fn clear(&mut self) {
@@ -129,5 +129,23 @@ mod tests {
             Some(55),
             "capacity never evicts the kept frame"
         );
+    }
+
+    #[test]
+    fn the_input_digest_covers_every_frame_however_often_it_is_pruned() {
+        let digest = |prune_every: Option<Frame>| {
+            let mut crcs = FrameCrcs::default();
+            crcs.keep(200);
+            for frame in 0..200 {
+                crcs.record_inputs(frame, &[u8::from(frame == 3)]);
+                if prune_every.is_some_and(|every| frame % every == 0) {
+                    crcs.prune(frame + 2); // a spectator's frames are all confirmed
+                }
+            }
+            crcs.inputs.get(200)
+        };
+        assert!(digest(None).is_some());
+        assert_eq!(digest(Some(1)), digest(None));
+        assert_eq!(digest(Some(7)), digest(None));
     }
 }

@@ -179,6 +179,11 @@ pub(crate) const OTHER_CONTENTS: Table = &[
     // The number of the thread at both ends of its stack, and behind it what PPSSPP leaves.
     ("psp", 0x1FC_0000..0x1FC_0004),
     ("psp", 0x1FF_FFC0..0x200_0000),
+    // The first MiB belongs to the BIOS, which our core does without.
+    ("ps2", 0..0x10_0000),
+    // The frame counter and the colour made from it: a BIOS takes longer to start the program.
+    ("ps2", 0x10_0480..0x10_0481),
+    ("ps2", 0x10_8004..0x10_8005),
 ];
 
 pub(crate) fn listed(table: Table, system: &str, address: usize) -> bool {
