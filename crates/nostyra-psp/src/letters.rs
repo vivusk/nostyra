@@ -651,6 +651,8 @@ mod tests {
                 include_str!("../tests/letters/eternity.txt"),
             ),
         ] {
+            // Git may have checked the file out with the line ends of Windows.
+            let expected = expected.replace("\r\n", "\n");
             let letter = look.draw(code as u16, 0).map(|image| show(&image));
             assert_eq!(letter.as_deref(), Some(expected.trim_end()));
         }

@@ -156,10 +156,8 @@ fn startup_resume_after_boot_works_twice_in_a_row() {
     let saved = result_line(&run_ok(&core, &data, &save));
     assert!(saved.contains(" nonblack=true "), "{saved}");
     let auto = game_saves_dir(&data, GC.id, &repo(DOL)).join("auto.state");
-    assert!(
-        auto.metadata().unwrap().len() > 64 << 20,
-        "~95 MB Dolphin state"
-    );
+    let state = ipc_protocol::unpack_state(std::fs::read(&auto).unwrap(), u64::MAX).unwrap();
+    assert!(state.len() > 64 << 20, "~95 MB Dolphin state");
     for round in 1..=2 {
         let resume = ["--headless-frames", "30", "--load-state", "auto"];
         let line = result_line(&run_ok(&core, &data, &resume));

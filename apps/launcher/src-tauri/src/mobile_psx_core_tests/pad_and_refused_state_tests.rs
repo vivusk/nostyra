@@ -78,6 +78,7 @@ fn mobile_psx_refused_state_shows_the_reason_of_the_core() {
     playing.slots.save(4, &mut playing.session).unwrap();
     let file = phone.saves.join("nostyra-slot4");
     let state = fs::read(file.with_extension("state")).unwrap();
+    let state = ipc_protocol::unpack_state(state, u64::MAX).unwrap();
     let state = &state[..1000];
     let header = fs::read(file.with_extension("json")).unwrap();
     let mut header: ipc_protocol::StateSidecar = serde_json::from_slice(&header).unwrap();

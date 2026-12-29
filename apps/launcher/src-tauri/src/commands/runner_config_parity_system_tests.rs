@@ -3,7 +3,10 @@
 
 use config_layers::{global_config_path, write_core_choice};
 
-use super::{build_view, check_parity, repo, runner_exe, runner_values, write, GameDataTarget};
+use super::{
+    build_view, check_own_core_parity, check_parity, check_standard_core_parity, repo, runner_exe,
+    runner_values, write, GameDataTarget,
+};
 
 /// Same check for an NES game on its own core (`config/core/mesen.toml`): proves the
 /// launcher's registry core id equals `core_layer_id` of the core's `library_name`.
@@ -15,7 +18,7 @@ fn nes_launcher_resolution_matches_runner_print_config() {
         .unwrap();
     let rom = temp.path().join("Parity.nes");
     std::fs::write(&rom, minimal_nrom()).unwrap();
-    check_parity("nes", &rom, |_| {});
+    check_parity("nes", &rom);
 }
 
 /// GBA game on mGBA (`config/core/mgba.toml`, shared by gb/gbc/gba): proves
@@ -28,7 +31,7 @@ fn gba_launcher_resolution_matches_runner_print_config() {
         .unwrap();
     let rom = temp.path().join("Parity.gba");
     std::fs::write(&rom, minimal_gba()).unwrap();
-    check_parity("gba", &rom, |_| {});
+    check_parity("gba", &rom);
 }
 
 /// PS1 disc on PCSX ReARMed (`config/core/pcsx-rearmed.toml`): proves
@@ -44,7 +47,7 @@ fn psx_launcher_resolution_matches_runner_print_config() {
     let rom = temp.path().join("Parity.bin");
     let sectors = ps1_sectors(Some(US_LICENCE), r"BOOT = cdrom:\SLUS_012.34;1");
     std::fs::write(&rom, to_raw(&sectors, 2)).unwrap();
-    check_parity("psx", &rom, |_| {});
+    check_parity("psx", &rom);
 }
 
 /// Mega Drive `.bin` on Genesis Plus GX (`config/core/genesis_plus_gx.toml`, shared
@@ -61,7 +64,7 @@ fn genesis_launcher_resolution_matches_runner_print_config() {
     let mut image = vec![0; 128 * 1024];
     image[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
     std::fs::write(&rom, image).unwrap();
-    check_parity("genesis", &rom, |_| {});
+    check_parity("genesis", &rom);
 }
 
 /// Nintendo 64 test ROM on Mupen64Plus-Next (`config/core/mupen64plus-next.toml`):
@@ -69,7 +72,7 @@ fn genesis_launcher_resolution_matches_runner_print_config() {
 /// for OpenGL inside `retro_load_game`, so `--print-config` skips (exit 6) without it.
 #[test]
 fn n64_launcher_resolution_matches_runner_print_config() {
-    check_parity("n64", &repo("test-assets/roms/nostyra-test.z64"), |_| {});
+    check_parity("n64", &repo("test-assets/roms/nostyra-test.z64"));
 }
 
 /// Our Nintendo 64 core brings a rewind size of its own, which every value of the player beats:
@@ -112,24 +115,22 @@ fn the_rewind_size_of_the_own_n64_core_is_shown_and_used() {
     }
 }
 
-/// Dreamcast GDI on Flycast (`config/core/flycast.toml`): proves
-/// `core_layer_id("Flycast") == "flycast"`, the registry core id. A synthetic GDI
-/// (IP.BIN only) is enough: `--print-config` stops after `retro_load_game`, before the
-/// HLE BIOS looks for a boot file. Skips (exit 6) without OpenGL, like N64.
+/// Dreamcast test disc on Flycast (`config/core/flycast.toml`): proves
+/// `core_layer_id("Flycast") == "flycast"`, the registry core id. Our core reads the boot
+/// file as it loads, so a disc with only an IP.BIN is not enough. Flycast skips (exit 6)
+/// without OpenGL, like N64.
 #[test]
 fn dreamcast_launcher_resolution_matches_runner_print_config() {
-    let temp = tempfile::Builder::new()
-        .prefix("nostyra-parity-dc-disc-")
-        .tempdir()
-        .unwrap();
-    let gdi = disc_image::test_gd_images::write_gdi(temp.path(), "parity", "NSTY-00001", false);
-    check_parity("dreamcast", &gdi, |_| {});
+    let gdi = repo("test-assets/roms/nostyra-test-dc.gdi");
+    check_parity("dreamcast", &gdi);
 }
 
 /// PSP UMD image on PPSSPP (`config/core/ppsspp.toml`): proves
 /// `core_layer_id("PPSSPP") == "ppsspp"`. The in-code test UMD (PARAM.SFO, stub
 /// EBOOT.BIN) is enough for `--print-config`; the runner first copies the core's
 /// system files into the temp data dir. Skips (exit 6) without OpenGL, like N64.
+/// Our core reads the program as it loads, so it gets the project's test disc. PPSSPP
+/// crashes when it is closed right after it loaded that one, before the first frame.
 #[test]
 fn psp_launcher_resolution_matches_runner_print_config() {
     use disc_image::test_images::to_iso;
@@ -140,7 +141,8 @@ fn psp_launcher_resolution_matches_runner_print_config() {
         .unwrap();
     let iso = temp.path().join("parity.iso");
     std::fs::write(&iso, to_iso(&psp_iso_sectors())).unwrap();
-    check_parity("psp", &iso, |_| {});
+    check_standard_core_parity("psp", &iso, |_| {});
+    check_own_core_parity("psp", &repo("test-assets/roms/nostyra-test-psp.iso"));
 }
 
 /// Nintendo DS homebrew on melonDS DS (`config/core/melonds_ds.toml`): proves
@@ -154,7 +156,7 @@ fn nds_launcher_resolution_matches_runner_print_config() {
         .unwrap();
     let rom = temp.path().join("Parity.nds");
     std::fs::write(&rom, minimal_nds()).unwrap();
-    check_parity("nds", &rom, |_| {});
+    check_parity("nds", &rom);
 }
 
 /// 4 KiB homebrew DS image (ARM9 @0x200 → 0x02000000, ARM7 @0x400 → 0x037F8000,

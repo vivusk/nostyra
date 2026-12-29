@@ -12,7 +12,7 @@ fn parity(system: &str, file: &str, rom: &[u8]) {
         .unwrap();
     let path = temp.path().join(file);
     std::fs::write(&path, rom).unwrap();
-    check_parity(system, &path, |_| {});
+    check_parity(system, &path);
 }
 
 #[test]

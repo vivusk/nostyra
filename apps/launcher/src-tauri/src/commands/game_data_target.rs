@@ -152,8 +152,11 @@ mod tests {
 
     #[test]
     fn paths_match_the_shared_layout() {
-        let root = Path::new("data");
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path();
         let game = target("E:/ROMs/Chrono Trigger.sfc", false);
+        // The default depends on whether our core lies beside the test exe.
+        config_layers::write_core_choice(root, &game.system, "snes9x").unwrap();
         let layers = game.config_layers(root);
         let config = root.join("config");
         assert_eq!(layers.core, config.join("core").join("snes9x.toml"));
@@ -201,6 +204,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let mut game = target("Game.cue", false);
         game.system = "psx".into();
+        config_layers::write_core_choice(data.path(), &game.system, "pcsx-rearmed").unwrap();
         let global = config_layers::global_config_path(data.path());
         let hold = "hotkeys_gamepad.rewind_hold";
         let click = config_layers::Value::from(vec!["left_stick"]);

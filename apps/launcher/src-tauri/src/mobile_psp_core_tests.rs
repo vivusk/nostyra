@@ -117,8 +117,8 @@ fn mobile_psp_saves_on_the_stick_and_continues_a_large_state() {
     playing.run(60);
     assert!(phone.saves.join(DATA).is_file(), "before the app is closed");
     playing.save().unwrap();
-    let state = phone.saves.join("nostyra-auto.state");
-    let bytes = fs::metadata(&state).unwrap().len() as usize;
+    // The limit is about the state itself; its file is packed.
+    let bytes = playing.session.serialize().unwrap().len();
     assert!(bytes > MAX_STATE, "{bytes}");
     drop(playing);
 

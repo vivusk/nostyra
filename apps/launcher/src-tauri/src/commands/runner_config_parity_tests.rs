@@ -2,19 +2,20 @@
 //! effective values (`get_gameplay_config` view: gameplay `resolved` + controls
 //! `input.resolved`, what the Detail tab shows) equal what the real runner resolves
 //! (`--print-config`), across all four layers, including `core/<core>.toml`
-//! (registry core id vs the core's `library_name`), for a game of every core,
+//! (registry core id vs the core's `library_name`), for a game of every core (ours, too),
 //! a per-game binding override
 //! and a hand-made binding conflict (hotkey wins on both sides).
 //!
 //! Needs the built runner next to the test's `deps/` folder (`cargo test --workspace`
 //! builds it; `NOSTYRA_RUNNER` overrides) and the cores from
-//! `scripts/fetch-*-core`; skips with a note when missing, or when an OpenGL core
+//! `scripts/fetch-*-core` (ours: beside the test exe); skips with a note when missing, or when an OpenGL core
 //! finds no OpenGL (runner exit 6). Cases for the other systems: `system_cases`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{Map, Value as Json};
+use system_catalog::CoreSpec;
 
 use super::GameDataTarget;
 use crate::commands::gameplay_config_commands::build_view;
@@ -100,19 +101,42 @@ fn runner_values(runner: &Path, core: &Path, rom: &Path, data: &Path) -> Option<
 
 #[test]
 fn launcher_resolution_matches_runner_print_config() {
-    check_parity("snes", &repo("test-assets/roms/nostyra-test.sfc"), |_| {});
+    check_parity("snes", &repo("test-assets/roms/nostyra-test.sfc"));
 }
 
-fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
-    let spec = system_catalog::standard_core_for_system(system).unwrap();
-    let (runner, core) = (
-        runner_exe(),
-        repo(&format!(
-            "cores/{}.{}",
-            spec.library_stem,
-            std::env::consts::DLL_EXTENSION
-        )),
-    );
+/// Checks both cores of the system: the standard one and ours, the default.
+fn check_parity(system: &str, rom: &Path) {
+    check_standard_core_parity(system, rom, |_| {});
+    check_own_core_parity(system, rom);
+}
+
+fn check_standard_core_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
+    let standard = system_catalog::standard_core_for_system(system).unwrap();
+    let library = repo(&format!(
+        "cores/{}.{}",
+        standard.library_stem,
+        std::env::consts::DLL_EXTENSION
+    ));
+    check_core_parity(system, standard, &library, rom, prepare_data);
+}
+
+/// Our cores need no BIOS file, so there is nothing to prepare.
+fn check_own_core_parity(system: &str, rom: &Path) {
+    let own = system_catalog::own_core_for_system(system).unwrap();
+    match crate::bundled_core_path::bundled_core_path(own) {
+        Some(library) => check_core_parity(system, own, &library, rom, |_| {}),
+        None => eprintln!("skipped: {} is not built", own.library_stem),
+    }
+}
+
+fn check_core_parity(
+    system: &str,
+    spec: &CoreSpec,
+    core: &Path,
+    rom: &Path,
+    prepare_data: impl FnOnce(&Path),
+) {
+    let runner = runner_exe();
     if !runner.is_file() || !core.is_file() {
         eprintln!("skipped: needs {} and {}", runner.display(), core.display());
         return;
@@ -123,6 +147,9 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
         .unwrap();
     let data = temp.path();
     prepare_data(data); // e.g. a BIOS the core needs before it loads
+
+    // The launcher resolves for the chosen core; the runner gets the same one.
+    config_layers::write_core_choice(data, system, spec.id).unwrap();
     let rom = rom.to_path_buf();
     // The runner gets no --content-sha1 here: it hashes the ROM the same way.
     let spec_system = system_catalog::system(system).unwrap();
@@ -166,7 +193,7 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
     let mut values = view.resolved;
     values.extend(view.input.resolved);
     let launcher = serde_json::to_value(values).unwrap();
-    let Some(mut runner) = runner_values(&runner, &core, &rom, data) else {
+    let Some(mut runner) = runner_values(&runner, core, &rom, data) else {
         return;
     };
     assert_eq!(

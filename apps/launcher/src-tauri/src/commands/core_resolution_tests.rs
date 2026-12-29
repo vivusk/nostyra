@@ -21,6 +21,9 @@ pub(crate) fn add_library(dir: &Path, spec: &CoreSpec) -> PathBuf {
 #[test]
 fn missing_core_names_the_core_and_system() {
     let (cores, data) = (scratch(), scratch());
+    // Chosen, because our cores may lie beside the test exe (`cargo test --workspace`).
+    config_layers::write_core_choice(data.path(), "snes", "snes9x").unwrap();
+    config_layers::write_core_choice(data.path(), "nes", "mesen").unwrap();
     // Only snes9x installed: NES games need their own core.
     let snes9x = core_manager::current_platform_core_source("snes9x").unwrap();
     std::fs::write(cores.path().join(snes9x.library_file_name), b"stub").unwrap();
