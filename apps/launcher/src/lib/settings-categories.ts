@@ -10,6 +10,7 @@ export type SettingsSectionId =
   | "cores"
   | "bios"
   | "gameplay-defaults"
+  | "graphics"
   | "controls"
   | "touch-controls"
   | "achievements"
@@ -53,6 +54,8 @@ export function settingsCategories(
         ["gameplay-defaults", !mobile],
         ["controls", !mobile],
         ["touch-controls", mobile],
+        // Elsewhere a row of the defaults.
+        ["graphics", mobile],
         ["cores", (!mobile && caps.coreDownload) || !noCoreChoice],
         ["bios", !mobile],
       ],

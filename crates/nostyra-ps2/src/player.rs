@@ -79,7 +79,16 @@ impl Player {
 
     /// Runs one field of the picture.
     pub fn run_field(&mut self) {
+        let (begun, fields) = (crate::time::now(), self.console.fields);
         self.console.run_field();
+        let rate = if self.console.timing.fifty {
+            50.0
+        } else {
+            60.0
+        };
+        let time = (crate::time::now() - begun) * rate;
+        let low = &mut self.console.gs.low;
+        low.took(time, (self.console.fields - fields) as f64);
         self.sound.append(&mut self.console.take_sound());
         self.take_picture();
     }
@@ -115,6 +124,7 @@ impl Player {
         std::mem::swap(&mut old.memory, &mut console.memory);
         console.side.take_over(&mut old.side);
         console.gs.chip = old.gs.chip.take();
+        console.gs.low.choose(old.gs.low.is_chosen());
         self.console = console;
         self.console.gs.restore_picture_memory();
     }

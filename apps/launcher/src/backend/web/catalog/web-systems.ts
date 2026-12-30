@@ -66,6 +66,8 @@ export interface CoreOption {
   values: [string, string][];
   /** The core takes a new value while the game runs. */
   live: boolean;
+  /** Dotted key of a config layer that keeps it. */
+  setting: string;
 }
 
 export interface FirmwareFile {

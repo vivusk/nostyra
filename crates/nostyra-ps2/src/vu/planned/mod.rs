@@ -114,7 +114,7 @@ impl Programs {
 }
 
 /// A number that two contents hardly ever share.
-fn sum(code: &[u8]) -> u64 {
+pub fn sum(code: &[u8]) -> u64 {
     let pairs = code.as_chunks::<8>().0.iter();
     pairs.fold(0x9E37_79B9_7F4A_7C15, |sum, pair| {
         let mixed = (sum ^ u64::from_le_bytes(*pair)).wrapping_mul(0xFF51_AFD7_ED55_8CCD);

@@ -55,6 +55,8 @@ pub struct VideoConfig {
     pub scaling: VideoScaling,
     /// Open the desktop game window in borderless fullscreen.
     pub start_fullscreen: bool,
+    /// What it means for a core: `system_catalog::graphics_option`.
+    pub graphics: GraphicsQuality,
 }
 
 impl Default for VideoConfig {
@@ -63,6 +65,33 @@ impl Default for VideoConfig {
             shader: SHADER_NONE.to_string(),
             scaling: VideoScaling::default(),
             start_fullscreen: false,
+            graphics: GraphicsQuality::default(),
+        }
+    }
+}
+
+/// Speed or looks, for the cores that have a choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsQuality {
+    /// Pictures are left out where the computer cannot keep up.
+    Low,
+    /// What the console draws.
+    #[default]
+    Normal,
+    /// Sharper than the console.
+    High,
+}
+
+impl GraphicsQuality {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
+
+    /// The value in the layer files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Normal => "normal",
+            Self::High => "high",
         }
     }
 }

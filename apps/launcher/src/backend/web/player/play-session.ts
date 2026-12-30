@@ -130,7 +130,10 @@ export class PlaySession {
   }
 
   private keepOption(key: string, value: string): Promise<void> {
-    return keepCoreOption(this.gameId, key, value).catch((error) => {
+    const { core } = this.launch;
+    const option = core.kind === "own" ? core.options.find((offered) => offered.key === key) : undefined;
+    if (!option) return Promise.resolve();
+    return keepCoreOption(this.gameId, option, value).catch((error) => {
       console.error("option not kept", error);
       this.frame.send({ type: "message", text: "This choice counts for now, but could not be kept." });
     });

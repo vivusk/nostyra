@@ -10,6 +10,7 @@ use nostyra_core_kit::{
 use crate::gs::show::LARGEST;
 use crate::player::{Player, CARD_FILE};
 
+const GRAPHICS_OPTION: &CStr = c"nostyra_ps2_graphics";
 /// `RETRO_DEVICE_NONE`.
 const NO_DEVICE: c_uint = 0;
 /// The pad's bits for the libretro buttons: B, Y, Select, Start, up, down, left, right, A,
@@ -39,6 +40,9 @@ impl Machine for Player {
     const CHANGES_FRAME_RATE: bool = true;
     /// With what the programs of the other processor have open.
     const STATE_SIZE_CHANGES: bool = true;
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
+        &[(GRAPHICS_OPTION, c"Graphics; normal|low")];
+    const OPTIONS_CHANGE: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -46,7 +50,14 @@ impl Machine for Player {
 
     fn start(startup: &Startup<'_>) -> Result<Self, String> {
         let path = startup.content.path.ok_or("The game has no file.")?;
-        Self::open(path.as_ref())
+        let mut player = Self::open(path.as_ref())?;
+        player.options_changed(startup.option);
+        Ok(player)
+    }
+
+    fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
+        let low = option(GRAPHICS_OPTION).is_some_and(|graphics| graphics == "low");
+        self.console.gs.low.choose(low);
     }
 
     fn av_info(player: Option<&Self>) -> AvInfo {

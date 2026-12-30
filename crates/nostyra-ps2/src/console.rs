@@ -313,15 +313,11 @@ impl Console {
     /// Runs a program of the second unit; its packets go out on the first path.
     pub fn start_vu1(&mut self, pc: u32) {
         let begun = crate::time::seconds();
-        let cycles = match self.way {
-            Way::Interpreter => {
-                let (gs, path) = (&mut self.gs, &mut self.first_path);
-                self.vu1.run_planned(pc, &mut |vu, (at, _)| {
-                    send(gs, path, &vu.data, at);
-                })
-            }
-            Way::Translated => self.run_unit_translated(1, pc),
-        };
+        let instead = self.gs.low.instead_of(&self.vu1.code, pc);
+        let cycles = instead.unwrap_or_else(|| self.run_vu1(pc));
+        if instead.is_none() {
+            self.gs.low.ran(&self.vu1.code, pc, cycles);
+        }
         self.counts.vu1_time += crate::time::seconds() - begun;
         self.look_at_screen();
         self.counts.vu1_cycles += u64::from(cycles);
@@ -330,9 +326,24 @@ impl Console {
         self.vu1_free_at = self.vu1_begun_at + u64::from(cycles);
     }
 
+    fn run_vu1(&mut self, pc: u32) -> u32 {
+        match self.way {
+            Way::Interpreter => {
+                let (gs, path) = (&mut self.gs, &mut self.first_path);
+                self.vu1.run_planned(pc, &mut |vu, (at, _)| {
+                    send(gs, path, &vu.data, at);
+                })
+            }
+            Way::Translated => self.run_unit_translated(1, pc),
+        }
+    }
+
     /// The program memory of a vector unit is another one now.
     pub fn programs_changed(&mut self, unit: usize) {
         self.jit.programs_changed(unit);
+        if unit == 1 {
+            self.gs.low.programs_changed();
+        }
     }
 
     /// Something else than the processor wrote to main memory.
@@ -344,6 +355,7 @@ impl Console {
 
 /// A packet out of the second unit's data memory, which it may wrap around.
 pub fn send(gs: &mut Gs, path: &mut Path, data: &[u8], at: u32) {
+    gs.low.packet();
     let mut at = (at as usize * 16) & (data.len() - 1);
     // No packet is longer than the memory.
     for _ in 0..2 {

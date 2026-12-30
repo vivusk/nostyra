@@ -93,6 +93,9 @@ impl Gs {
         if self.look_changed {
             self.prepare();
         }
+        if self.low.leaves_out() {
+            return;
+        }
         let context = self.attributes() as usize >> 9 & 1;
         let scissor = self.reg.context[context].scissor;
         let cut = [
@@ -101,6 +104,9 @@ impl Gs {
             bits(scissor, 16, 11) as i32,
             bits(scissor, 48, 11) as i32,
         ];
+        if self.low.is_chosen() {
+            self.watch(shape, corners, cut);
+        }
         let [a, b, c] = corners;
         let range = |a: i32, b: i32, c: i32, low: i32, high: i32| {
             let (first, last) = (a.min(b).min(c), a.max(b).max(c));

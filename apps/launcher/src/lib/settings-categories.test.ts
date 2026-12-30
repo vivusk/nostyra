@@ -51,7 +51,7 @@ test("Android shows only the sections backed by its launcher and game activity",
     categories.map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
-      ["gameplay", ["touch-controls", "cores"]],
+      ["gameplay", ["touch-controls", "graphics", "cores"]],
       ["online", ["achievements", "cloud-saves"]],
       ["app", ["about"]],
     ],
@@ -59,9 +59,9 @@ test("Android shows only the sections backed by its launcher and game activity",
   assert.equal(resolveSettingsCategory("gameplay", "online", categories), "gameplay");
 });
 
-test("a mobile app with one core per system has only the touch controls under Gameplay", () => {
+test("a mobile app with one core per system has no choice of cores under Gameplay", () => {
   const categories = settingsCategories(desktop, true, true);
-  assert.deepEqual(categories.find((c) => c.id === "gameplay")?.sections, ["touch-controls"]);
+  assert.deepEqual(categories.find((c) => c.id === "gameplay")?.sections, ["touch-controls", "graphics"]);
 });
 
 test("a section that a link asks for comes first", () => {

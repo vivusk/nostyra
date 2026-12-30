@@ -1,7 +1,9 @@
 import { useId } from "react";
 import { capabilities, edition } from "../../backend";
+import { useSetupState } from "../../hooks/use-library-queries";
+import { isMobile } from "../../lib/platform-flags";
 import type { CoreDefault, GameplayConfig, GameplayConfigKey } from "../../api/tauri-commands-gameplay";
-import { baseChoices, coreDefaultsLabel, valueLabel, type Choice } from "./gameplay-config-choices";
+import { baseChoices, coreDefaultsLabel, graphicsHelp, valueLabel, type Choice } from "./gameplay-config-choices";
 import { SegmentedControl, SelectControl } from "./gameplay-setting-controls";
 import { SettingRow } from "../settings/setting-row";
 
@@ -16,6 +18,8 @@ interface GameplayConfigFormProps {
   forGame?: boolean;
   /** Global scope: cores that start with another value, named in a "Default (…)" choice. */
   coreDefaults?: CoreDefault[];
+  /** Only these rows (default: every one that this edition has). */
+  only?: GameplayConfigKey[];
   /** Bundled shader presets besides "none". */
   presets: string[];
   /** `null` = "Use default" (clears the key from the layer). */
@@ -33,6 +37,7 @@ const ALL_ROWS: { key: GameplayConfigKey; label: string; help?: string; control:
   { key: "video.start_fullscreen", label: "Start games in fullscreen", help: "Use the fullscreen shortcut (F11 by default) to switch modes while playing", control: "toggle" },
   { key: "video.shader", label: "Shader", control: "select" },
   { key: "video.scaling", label: "Scaling", control: "segmented" },
+  { key: "video.graphics", label: "Graphics", control: "segmented" },
   { key: "latency.run_ahead_frames", label: "Run-ahead", help: "Reduces input lag; uses more CPU", control: "segmented" },
   { key: "rewind.enabled", label: "Rewind", help: "Hold the Rewind shortcut in game (Backspace or LT / L2 by default)", control: "toggle" },
   { key: "rewind.buffer_mb", label: "Rewind memory", control: "select" },
@@ -53,11 +58,13 @@ const ROWS = ALL_ROWS.filter(
 /** The gameplay settings (video, latency, rewind, resume) for one config layer, shared by Settings → Gameplay
  *  defaults (global) and Detail → Settings (game, with "Use default" choices and
  *  "Overridden" badges). Each change is written at once by the caller. */
-export function GameplayConfigForm({ layer, inherited, forGame = false, coreDefaults = [], presets, onChange }: GameplayConfigFormProps) {
+export function GameplayConfigForm({ layer, inherited, forGame = false, coreDefaults = [], only, presets, onChange }: GameplayConfigFormProps) {
   const idPrefix = useId();
+  const sharper = edition === "desktop" && !isMobile(useSetupState().data);
+  const rows = only ? ROWS.filter(({ key }) => only.includes(key)) : ROWS;
   return (
     <div className="flex flex-col">
-      {ROWS.map(({ key, label, help, control }) => {
+      {rows.map(({ key, label, help, control }) => {
         const controlId = `${idPrefix}-${key.replace(".", "-")}`;
         const own = layer[key];
         const defaultLabel = forGame
@@ -68,9 +75,9 @@ export function GameplayConfigForm({ layer, inherited, forGame = false, coreDefa
         const change = (value: GameplayValue | null) => {
           if (value !== current) onChange(key, value);
         };
-        const choices = buildChoices(key, current, defaultLabel, presets);
+        const choices = buildChoices(key, current, defaultLabel, presets, sharper);
         return (
-          <SettingRow key={key} controlId={controlId} label={label} help={help} overridden={forGame && own !== undefined}>
+          <SettingRow key={key} controlId={controlId} label={label} help={key === "video.graphics" ? graphicsHelp(sharper) : help} overridden={forGame && own !== undefined}>
             {control === "select" ? (
               <SelectControl controlId={controlId} choices={choices} value={current} onChange={change} />
             ) : control === "toggle" && !forGame ? (
@@ -98,8 +105,9 @@ function buildChoices(
   current: GameplayValue | null,
   defaultLabel: string | null,
   presets: string[],
+  sharper: boolean,
 ): Choice<GameplayValue>[] {
-  const values: GameplayValue[] = [...baseChoices(key, presets)];
+  const values: GameplayValue[] = baseChoices(key, presets).filter((value) => value !== "high" || sharper);
   if (current !== null && !values.includes(current)) values.push(current);
   const choices: Choice<GameplayValue>[] = values.map((value) => ({ value, label: valueLabel(key, value, presets) }));
   if (defaultLabel) choices.unshift({ value: null, label: defaultLabel });

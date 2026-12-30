@@ -28,19 +28,17 @@ export async function resolveGameConfig(data: DataDir, system: WebSystem, coreLa
   return view.values;
 }
 
-const coreOptionKey = (key: string) => `core_options.${key}`;
-
 /** The chosen values of `options`, as far as they are ones that the core has. */
 export function coreOptionsOf(values: ConfigValues, options: readonly CoreOption[]): Record<string, string> {
-  const chosen = options.map(({ key, values: known }) => [key, known.find(([value]) => value === values[coreOptionKey(key)])?.[0]]);
+  const chosen = options.map(({ key, setting, values: known }) => [key, known.find(([value]) => value === values[setting])?.[0]]);
   return Object.fromEntries(chosen.filter(([, value]) => value !== undefined));
 }
 
 /** Keeps an option for this game, where the desktop's "Save for this game" does. */
-export async function keepCoreOption(gameId: number, key: string, value: string): Promise<void> {
+export async function keepCoreOption(gameId: number, { setting }: CoreOption, value: string): Promise<void> {
   const layers = await readScopeLayers({ gameId });
   const wasm = await loadWasm();
-  const edits = JSON.stringify([{ key: coreOptionKey(key), value }]);
+  const edits = JSON.stringify([{ key: setting, value }]);
   await writeScopeLayer(layers, wasm.config_set_values(layers.texts[layers.editIndex], edits));
 }
 

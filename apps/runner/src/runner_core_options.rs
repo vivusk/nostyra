@@ -6,8 +6,10 @@
 //! of [`LOCAL_PLAYERS`] and never gets them. What the player set in the pause menu
 //! ([`chosen_by_player`]) counts for local play alone: a room has the same options for all.
 
-use config_layers::CoreOptions;
-use system_catalog::{CoreSpec, PlayerOption, SystemSpec, DEFAULT_NETPLAY_PLAYERS};
+use config_layers::{core_option_layer_key, CoreOptions, ResolvedConfig};
+use system_catalog::{
+    graphics_option, CoreSpec, PlayerOption, SystemSpec, DEFAULT_NETPLAY_PLAYERS,
+};
 
 /// Players of a local session: the core's usual devices and options.
 pub const LOCAL_PLAYERS: u8 = DEFAULT_NETPLAY_PLAYERS;
@@ -46,6 +48,22 @@ fn with_overrides<'a>(
         }
     }
     options
+}
+
+/// Puts the setting "Graphics" among the core options, as the core that plays knows it. A
+/// resolution that the player chose counts more.
+pub fn apply_graphics_setting(core: &CoreSpec, config: &mut ResolvedConfig) {
+    if let Some((key, value)) = graphics_option(core, config.video.graphics.as_str()) {
+        let options = &mut config.core_options;
+        options.entry(key.into()).or_insert_with(|| value.into());
+    }
+}
+
+/// Where a layer file keeps the value of `option`.
+pub fn layer_key(option: &PlayerOption) -> String {
+    option
+        .setting
+        .map_or_else(|| core_option_layer_key(option.key), str::to_owned)
 }
 
 /// The value of `option` among the configured ones; what the core does by itself if none (or

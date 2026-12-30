@@ -15,7 +15,7 @@ use winit::keyboard::KeyCode;
 
 use super::{CliOverrides, EffectiveConfig};
 
-fn session_config(root: &Path, system: &SystemSpec, core: &CoreSpec) -> EffectiveConfig {
+fn session_config(root: &Path, system: &SystemSpec, core: &'static CoreSpec) -> EffectiveConfig {
     let layers = ConfigLayerPaths::new(root, system.id, core.id, Path::new("roms/Game.bin"), "");
     EffectiveConfig::from_layers(layers, CliOverrides::default(), (system, core))
 }

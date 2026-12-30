@@ -14,6 +14,9 @@ pub struct PlayerOption {
     pub live: bool,
     /// The only one of the core's systems that has it (`None`: they all do).
     pub only_on: Option<&'static str>,
+    /// Dotted key of the setting that this option is, instead of a key of its own under
+    /// `core_options`.
+    pub setting: Option<&'static str>,
 }
 
 impl PlayerOption {

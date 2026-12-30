@@ -1,6 +1,6 @@
 // Choice lists and display labels for the v1 gameplay settings (Settings page and
 // Detail → Settings tab). Values are the TOML values the runner reads.
-import type { CoreDefault, GameplayConfig, ResumeMode, VideoScaling } from "../../api/tauri-commands-gameplay";
+import type { CoreDefault, GameplayConfig, GraphicsQuality, ResumeMode, VideoScaling } from "../../api/tauri-commands-gameplay";
 
 /** One option of a select / segmented control; `null` = "Use default" (game scope). */
 export interface Choice<V> {
@@ -28,9 +28,16 @@ export function shaderLabel(shader: string, presets: string[]): string {
 }
 
 const SCALING_LABELS: Record<VideoScaling, string> = { aspect: "Aspect", integer: "Integer", stretch: "Stretch" };
+const GRAPHICS_LABELS: Record<GraphicsQuality, string> = { low: "Low", normal: "Normal", high: "High" };
 const RESUME_MODE_LABELS: Record<ResumeMode, string> = { ask: "Ask", always: "Always", never: "Never" };
 const runAheadLabel = (frames: number) => (frames === 0 ? "Off" : String(frames));
 const bufferLabel = (mb: number) => (REWIND_BUFFER_CHOICES.includes(mb) ? `${mb} MB` : `Custom: ${mb} MB`);
+
+/** What "Graphics" does. Only computers draw sharper than the console (`sharper`). */
+export function graphicsHelp(sharper: boolean): string {
+  const low = "Low skips pictures while this device is too slow, so the game keeps its speed (PlayStation 2)";
+  return sharper ? `${low}. High is sharper (GameCube, Wii)` : low;
+}
 
 /** Label of a key's value, as shown in options and in "Use default (…)". */
 export function valueLabel<K extends keyof GameplayConfig>(key: K, value: GameplayConfig[K], presets: string[]): string {
@@ -39,6 +46,8 @@ export function valueLabel<K extends keyof GameplayConfig>(key: K, value: Gamepl
       return shaderLabel(value as string, presets);
     case "video.scaling":
       return SCALING_LABELS[value as VideoScaling];
+    case "video.graphics":
+      return GRAPHICS_LABELS[value as GraphicsQuality];
     case "latency.run_ahead_frames":
       return runAheadLabel(value as number);
     case "rewind.enabled":
@@ -73,6 +82,8 @@ export function baseChoices(key: keyof GameplayConfig, presets: string[]): Gamep
       return [SHADER_NONE, ...presets];
     case "video.scaling":
       return ["aspect", "integer", "stretch"];
+    case "video.graphics":
+      return ["low", "normal", "high"];
     case "latency.run_ahead_frames":
       return [0, 1, 2];
     case "rewind.enabled":

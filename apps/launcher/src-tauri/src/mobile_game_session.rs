@@ -138,6 +138,7 @@ impl GameSession {
         }
         let rewind_supported = core_id.is_some_and(system_catalog::mobile_core_rewinds);
         let spec = core_id.and_then(system_catalog::core);
+        let graphics = crate::mobile_game_launch::graphics_option();
         let core_options: Vec<_> = spec
             .into_iter()
             .flat_map(|spec| spec.fixed_options)
@@ -146,7 +147,9 @@ impl GameSession {
                     .into_iter()
                     .flat_map(system_catalog::mobile_core_options),
             )
-            .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+            .copied()
+            .chain(graphics)
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
         let mut saves = GameSaves::prepare(
             save,

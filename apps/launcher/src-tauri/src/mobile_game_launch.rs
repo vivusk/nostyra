@@ -24,12 +24,29 @@ struct ActiveLaunch {
     game_id: i64,
     staged: StagedGame,
     phase: LaunchPhase,
+    graphics: Option<(&'static str, &'static str)>,
 }
 
 static ACTIVE: OnceLock<Mutex<Option<ActiveLaunch>>> = OnceLock::new();
 fn active() -> &'static Mutex<Option<ActiveLaunch>> {
     ACTIVE.get_or_init(|| Mutex::new(None))
 }
+/// The core option that the setting "Graphics" stands for in the game that starts.
+pub fn graphics_option() -> Option<(&'static str, &'static str)> {
+    lock(active()).as_ref()?.graphics
+}
+
+/// Phones draw no sharper than the console, so only `low` changes anything here.
+fn low_graphics(
+    core: &system_catalog::CoreSpec,
+    config: &config_layers::ResolvedConfig,
+) -> Option<(&'static str, &'static str)> {
+    let graphics = config.video.graphics.as_str();
+    (graphics == system_catalog::GRAPHICS_LOW)
+        .then(|| system_catalog::graphics_option(core, graphics))
+        .flatten()
+}
+
 #[cfg(target_os = "android")]
 pub fn has_active_launch() -> bool {
     lock(active()).is_some()
@@ -213,17 +230,16 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             unit_keys: keys,
             control: None,
         });
+        let (config, _) = target.resolve_with_warnings(&state.paths.data_root);
+        let resume_config = &config.resume;
         *lock(active()) = Some(ActiveLaunch {
             app: app.clone(),
             game_id,
             staged,
             phase: LaunchPhase::default(),
+            graphics: low_graphics(resolution.core, &config),
         });
         drop(slot);
-        let resume_config = target
-            .resolve_with_warnings(&state.paths.data_root)
-            .0
-            .resume;
         Ok(Launch {
             resume,
             auto_save: resume_config.auto_save,

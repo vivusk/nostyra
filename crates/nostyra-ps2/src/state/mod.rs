@@ -100,6 +100,7 @@ impl Console {
         new.counts = self.counts;
         new.gs.counts = self.gs.counts;
         new.gs.chip = self.gs.chip.take();
+        new.gs.low.choose(self.gs.low.is_chosen());
         new.side.keep_surroundings(&mut self.side);
         *self = new;
         self.gs.restore_picture_memory();

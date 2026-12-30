@@ -103,8 +103,8 @@ pub use netplay_config::{
 };
 pub use resolved_config_diff::{changed_keys, known_keys};
 pub use resolved_config_schema::{
-    is_valid_shader, LatencyConfig, ResolvedConfig, RewindConfig, VideoConfig, VideoScaling,
-    MAX_RUN_AHEAD_FRAMES, REWIND_BUFFER_MB_RANGE, SHADER_NONE,
+    is_valid_shader, GraphicsQuality, LatencyConfig, ResolvedConfig, RewindConfig, VideoConfig,
+    VideoScaling, MAX_RUN_AHEAD_FRAMES, REWIND_BUFFER_MB_RANGE, SHADER_NONE,
 };
 pub use resume_config_schema::{ResumeConfig, ResumeMode};
 #[cfg(feature = "fs")]

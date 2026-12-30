@@ -14,7 +14,7 @@ use crate::core_options_config::drop_invalid_core_options;
 use crate::input_binding_schema::{binding_key_checks, drop_unknown_binding_keys};
 use crate::netplay_config::NETPLAY_KEY_CHECKS;
 use crate::resolved_config_schema::{
-    is_valid_shader, MAX_RUN_AHEAD_FRAMES, REWIND_BUFFER_MB_RANGE,
+    is_valid_shader, GraphicsQuality, MAX_RUN_AHEAD_FRAMES, REWIND_BUFFER_MB_RANGE,
 };
 use crate::resume_config_schema::RESUME_KEY_CHECKS;
 
@@ -60,7 +60,13 @@ pub(crate) fn key_checks() -> &'static [KeyCheck] {
     static CHECKS: LazyLock<Vec<KeyCheck>> = LazyLock::new(|| {
         MENU_OPTION_KEY_CHECKS
             .into_iter()
-            .chain::<[KeyCheck; 1]>([("video", "start_fullscreen", Value::is_bool)])
+            .chain::<[KeyCheck; 2]>([
+                ("video", "start_fullscreen", Value::is_bool),
+                ("video", "graphics", |v| {
+                    let known = |s| GraphicsQuality::ALL.iter().any(|q| q.as_str() == s);
+                    v.as_str().is_some_and(known)
+                }),
+            ])
             .chain(RESUME_KEY_CHECKS)
             .chain(ACHIEVEMENTS_KEY_CHECKS)
             .chain(CLOUD_KEY_CHECKS)
@@ -135,6 +141,9 @@ mod tests {
             check_known_key("rewind.enabled", &Value::String("yes".into())),
             Some(false)
         );
+        let graphics = |s: &str| check_known_key("video.graphics", &Value::from(s));
+        assert_eq!(["low", "normal", "high"].map(graphics), [Some(true); 3]);
+        assert_eq!(graphics("ultra"), Some(false));
         assert_eq!(check_known_key("video.extra", &Value::Boolean(true)), None);
         assert_eq!(check_known_key("video", &Value::Boolean(true)), None);
     }

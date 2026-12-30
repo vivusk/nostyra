@@ -108,6 +108,31 @@ export const RELEASE_NEWS: ReleaseNews = {
       ],
     },
     {
+      id: "graphics",
+      kind: "new",
+      title: "Graphics: Low, Normal or High",
+      summary: "Choose speed or sharpness for the most demanding systems.",
+      only: ["desktop"],
+      details: [
+        "Choose it for all games in Settings → Gameplay, or for one game in its Settings. It counts from the next start.",
+        "High draws GameCube and Wii games at twice the console's resolution.",
+        "Low is for PlayStation 2 games on a slow computer. While the game falls behind, some pictures are left out so that it keeps its speed. Motion is less smooth then.",
+        "Both work with Nostyra's own cores. Other systems play as before.",
+      ],
+    },
+    {
+      id: "graphics-low",
+      kind: "new",
+      title: "Faster PlayStation 2 games",
+      summary: "Set Graphics to Low if your device is too slow for them.",
+      only: ["android", "ios", "web"],
+      details: [
+        "Choose Low in Settings → Gameplay, under Graphics. It counts from the next start.",
+        "While a game falls behind, some pictures are left out so that it keeps its speed. Motion is less smooth then. If your device keeps up, you see every picture.",
+        "Very demanding games can still be too slow. Other systems play as before.",
+      ],
+    },
+    {
       id: "touch-editor",
       kind: "new",
       title: "Arrange the touch controls your way",

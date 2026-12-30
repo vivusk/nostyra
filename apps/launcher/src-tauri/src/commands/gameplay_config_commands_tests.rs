@@ -165,7 +165,7 @@ fn view_keeps_controls_out_of_the_gameplay_maps() {
     );
     assert_eq!(
         with_game.resolved.len(),
-        22,
+        23,
         "incl. the 5 global-only achievements + 4 cloud + 5 netplay keys"
     );
     assert_eq!(

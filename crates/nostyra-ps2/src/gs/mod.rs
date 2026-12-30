@@ -7,6 +7,7 @@ mod clut;
 pub mod gpu;
 mod kick;
 mod look;
+pub mod low;
 pub mod memory;
 mod programs;
 mod reading;
@@ -72,6 +73,7 @@ pub struct Gs {
     palette_known: Option<(look::PaletteKey, u32)>,
     pub chip: Option<Box<dyn Chip + Send>>,
     pub counts: Counts,
+    pub low: low::Low,
     /// A program asked for an interrupt.
     pub interrupt: bool,
 }
@@ -81,7 +83,7 @@ pub struct Gs {
 kept!(Gs {
     reg, private, memory, clut, clut_bases, transfer, outgoing, corners, waiting, next_q, interrupt
 } but stale, asked, unanswered, fetch, clut_version, transfer_places, scene, open, touched, uploaded, look_changed,
-    palette_known, chip, counts);
+    palette_known, chip, counts, low);
 
 impl Default for Gs {
     fn default() -> Self {
@@ -123,6 +125,7 @@ impl Gs {
             palette_known: None,
             chip: None,
             counts: Counts::default(),
+            low: low::Low::default(),
             interrupt: false,
         }
     }

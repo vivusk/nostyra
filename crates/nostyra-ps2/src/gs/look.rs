@@ -25,6 +25,11 @@ impl Gs {
     pub(super) fn prepare(&mut self) {
         let attributes = self.attributes();
         let context = self.reg.context[attributes as usize >> 9 & 1];
+        if self.low.draws_to(bits(context.frame, 0, 9)) {
+            self.close();
+            self.look_changed = false;
+            return;
+        }
         let (frame, zbuf, test) = (context.frame, context.zbuf, context.test as u32);
         let mask = (frame >> 32) as u32;
         let depth_test = test >> 16 & 1 != 0 && test >> 17 & 3 != 1;

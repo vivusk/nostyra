@@ -24,6 +24,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 
 - **Windows installer.** Besides the portable zip there is now a setup program. The first time, it asks for your data folder and, if you like, your ROM folder, which Nostyra then scans when you first start it. Later versions install over it without asking for the folders again, and uninstalling leaves your library, saves and settings alone. [How to install](https://github.com/vivusk/nostyra/blob/v0.8.0/docs/user-guide.md#install-windows).
 - **Choose the core when you play.** Every system has a second core to choose: on the game's page, in the window that opens when you press Play, or in **Settings → Gameplay**. It is one choice for all games of the system.
+- **Graphics: Low, Normal or High**, in **Settings → Gameplay**. High draws GameCube and Wii games at twice the resolution. Low is for PlayStation 2 games on a slow computer: it leaves out some pictures so that the game keeps its speed. Both need Nostyra's own cores.
 - **Large games appear at once.** PlayStation, Dreamcast, PSP and Nintendo DS games over 32 MB are listed as soon as the beginning of the file is read; the rest is read in the background. Games that you move to another drive are recognised without being read again.
 - **Much smaller save states**, for every core. In our tests a Wii state shrank from 100 MB to 27 MB and one of the Nintendo 64 from 17 MB to 1 MB, so cloud saves have less to send.
 - **Save states of your other computers are safe.** If a computer had synced a game with **Also sync save states** off, turning it on could delete the states of your other computers. Update Nostyra on every computer that you sync: older versions still do it.
@@ -37,6 +38,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 ## iPhone, iPad and Android
 
 - **Seven new systems** (experimental): Nintendo DS, Nintendo 64, Dreamcast, PSP, GameCube, Wii and PlayStation 2, each with touch controls. They are demanding: older devices may be too slow. On iPhone and iPad only light GameCube, Wii and PlayStation 2 games can reach full speed.
+- **PlayStation 2 games too slow?** Set **Settings → Gameplay → Graphics** to **Low**. While your device falls behind, some pictures are left out so that the game keeps its speed.
 - **Arrange the touch controls your way.** Move or hide any button, also save, load and fast-forward, and move or resize the picture. Buttons line up by themselves and never cover each other. Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch controls**. Menu can be moved but not hidden.
 - **The right buttons for every system.** NES, Game Boy, Game Boy Advance, Sega and Atari games now show the buttons of their own controller, with its names, instead of those of the SNES. The Atari 2600 and 7800 also show the switches of the console.
 - **Save states of every system sync.** With cloud saves on, slots 0–9 and the resume points of Nostyra's cores go between your phone and your computers. If you left a game on two devices before they synced, the newer resume point is used and the other is kept as a backup.
@@ -48,7 +50,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 
 ## Nostyra Online
 
-- **Seven new systems** (experimental), the same as on phones. GameCube, Wii and PlayStation 2 need a browser with WebGPU and a fast computer.
+- **Seven new systems** (experimental), the same as on phones. GameCube, Wii and PlayStation 2 need a browser with WebGPU and a fast computer. If a PlayStation 2 game is too slow, set **Settings → Gameplay → Graphics** to **Low**.
 - **Cloud saves** (experimental), through a local folder that a sync app such as iCloud Drive, OneDrive or Dropbox shares with your other devices. In-game saves, save states and resume points of every system go between the browser, computers and phones. This needs Chrome or Edge 137 or newer; Google Drive cannot be connected directly in the browser yet. [How to turn it on](https://github.com/vivusk/nostyra/blob/v0.8.0/docs/user-guide.md#cloud-saves-in-the-browser).
 - **Shared save states.** With the same Data folder, the browser and the desktop app use the same save states and resume points of Nostyra's cores.
 - In-game saves are written before the larger resume point, so a full browser storage no longer costs you your progress.

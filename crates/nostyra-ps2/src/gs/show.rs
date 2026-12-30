@@ -109,7 +109,9 @@ impl Gs {
         self.close();
         self.uploaded = Pages::default();
         if let Some(show) = self.show(timing) {
-            self.scene.work.push(Work::Show(show));
+            if self.low.shows(&show) {
+                self.scene.work.push(Work::Show(show));
+            }
         }
         self.flush();
     }

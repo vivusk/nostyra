@@ -97,6 +97,8 @@ pub struct OptionView {
     pub values: &'static [(&'static str, &'static str)],
     /// The core takes a new value while the game runs.
     pub live: bool,
+    /// Dotted key of a config layer that keeps it.
+    pub setting: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -197,6 +199,10 @@ fn own_core(system_id: &str) -> Option<OwnCoreView> {
                 label: option.label,
                 values: option.values,
                 live: option.live,
+                setting: option.setting.map_or_else(
+                    || config_layers::core_option_layer_key(option.key),
+                    str::to_owned,
+                ),
             })
             .collect(),
     })
@@ -272,7 +278,12 @@ mod tests {
         assert!(by_id("gc")["ownCore"]["wholeSaveFile"].is_null());
         assert!(by_id("wii")["ownCore"]["saveFile"].is_null());
         assert_eq!(by_id("wii")["ownCore"]["wholeSaveFile"], "wii-saves.bin");
+        let graphics = &by_id("ps2")["ownCore"]["options"][0];
+        assert_eq!(graphics["setting"], "video.graphics");
+        assert_eq!(graphics["values"][1][0], "low");
         let options = &by_id("wii")["ownCore"]["options"];
+        let own_key = "core_options.nostyra_gamecube_wii_controls";
+        assert_eq!(options[0]["setting"], own_key);
         assert_eq!(
             options[0]["values"][2],
             serde_json::json!(["Wii Remote sideways", "Remote sideways"])

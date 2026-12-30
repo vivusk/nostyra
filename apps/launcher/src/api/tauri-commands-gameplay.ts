@@ -5,6 +5,8 @@
 import { invoke } from "../backend";
 
 export type VideoScaling = "aspect" | "integer" | "stretch";
+/** Speed or looks, for the cores that have a choice. */
+export type GraphicsQuality = "low" | "normal" | "high";
 /** What Play does when a resume point exists. */
 export type ResumeMode = "ask" | "always" | "never";
 
@@ -18,6 +20,7 @@ export interface GameplayConfig {
   "video.shader": string;
   "video.scaling": VideoScaling;
   "video.start_fullscreen": boolean;
+  "video.graphics": GraphicsQuality;
   /** 0 (off) – 2. */
   "latency.run_ahead_frames": number;
   "rewind.enabled": boolean;

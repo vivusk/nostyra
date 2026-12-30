@@ -38,6 +38,7 @@ mod firmware_status;
 mod foreign_executable_probe;
 mod gamecube_wii_core_spec;
 mod gamecube_wii_system_specs;
+mod graphics_quality;
 mod handheld_system_specs;
 mod mega_drive_smd_layout;
 mod n64_byte_order;
@@ -99,6 +100,7 @@ pub use firmware_status::{
 };
 pub use gamecube_wii_core_spec::DOLPHIN;
 pub use gamecube_wii_system_specs::{GC, WII};
+pub use graphics_quality::{graphics_option, GRAPHICS_LOW, GRAPHICS_SETTING};
 pub use handheld_system_specs::{GB, GBA, GBC};
 #[doc(hidden)]
 pub use mega_drive_smd_layout::raw_to_smd;

@@ -161,8 +161,8 @@ mod tests {
         );
         assert_eq!(
             view.resolved.len(),
-            22,
-            "5 menu options + 1 startup video + 2 resume + 5 achievements + 4 cloud + 5 netplay keys"
+            23,
+            "5 menu options + 2 startup video + 2 resume + 5 achievements + 4 cloud + 5 netplay keys"
         );
         assert_eq!(
             view.input.resolved.len(),

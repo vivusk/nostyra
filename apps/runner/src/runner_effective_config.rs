@@ -17,7 +17,7 @@ use video_renderer::ScalingMode;
 
 use crate::ipc_event_writer::write_stdout;
 use crate::runner_cli_args::RunnerCliArgs;
-use crate::runner_core_options::chosen_by_player;
+use crate::runner_core_options::{apply_graphics_setting, chosen_by_player};
 use crate::runner_data_paths::RunnerDataPaths;
 
 mod layer_saves;
@@ -53,6 +53,7 @@ pub struct EffectiveConfig {
     /// The game's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers) and the
     /// core's defaults; the launcher resolves with the same ones.
     rules: GameRules,
+    core: &'static CoreSpec,
     /// The core options that the menu shows and saves.
     player_options: Vec<&'static PlayerOption>,
     /// What the files + CLI give right now (what the next launch would use).
@@ -80,7 +81,7 @@ impl EffectiveConfig {
     fn from_layers(
         layers: ConfigLayerPaths,
         cli: CliOverrides,
-        (system, core): (&SystemSpec, &CoreSpec),
+        (system, core): (&SystemSpec, &'static CoreSpec),
     ) -> Self {
         let mut config = Self {
             layers,
@@ -90,6 +91,7 @@ impl EffectiveConfig {
                 system: system_catalog::pad_actions_of_every_core(system),
                 rewind_buffer_mb: core.rewind_buffer_mb,
             },
+            core,
             player_options: core.player_options_on(system.id),
             resolved: ResolvedConfig::default(),
         };
@@ -120,6 +122,7 @@ impl EffectiveConfig {
             tracing::warn!("input binding conflict: {warning}");
         }
         self.resolved = resolved;
+        apply_graphics_setting(self.core, &mut self.resolved);
         apply_cli_overrides(&mut self.resolved, &self.cli);
     }
 }
@@ -137,7 +140,8 @@ pub fn player_core_options(paths: &RunnerDataPaths, rom: &Path) -> Vec<(String, 
         return Vec::new();
     }
     let layers = layers_of(paths, rom, paths.core.id);
-    let (config, _) = resolve_config_with_warnings(&layers, None);
+    let (mut config, _) = resolve_config_with_warnings(&layers, None);
+    apply_graphics_setting(paths.core, &mut config);
     chosen_by_player(paths.core, &config.core_options)
 }
 
@@ -224,6 +228,48 @@ mod tests {
         config_layers::set_layer_value(&layer, &key, Some(value)).unwrap();
         assert_eq!(game(own), [(pak.to_owned(), "rumble pak".to_owned())]);
         assert!(game(&system_catalog::MUPEN64PLUS_NEXT).is_empty());
+    }
+
+    #[test]
+    fn the_graphics_setting_reaches_the_core_and_the_menu_keeps_it_there() {
+        let root = tempfile::tempdir().unwrap();
+        let rom = Path::new("Game.iso");
+        let paths = |system, core| {
+            let game = (system, core);
+            RunnerDataPaths::resolve(Some(root.path()), rom, game, Some("ab12")).unwrap()
+        };
+        let ps2 = paths(&system_catalog::PS2, &system_catalog::NOSTYRA_PS2);
+        let cube = paths(&system_catalog::GC, &system_catalog::NOSTYRA_GAMECUBE);
+        let set = |value: &str| {
+            let global = config_layers::global_config_path(root.path());
+            let value = Some(config_layers::Value::from(value));
+            config_layers::set_layer_value(&global, "video.graphics", value).unwrap();
+        };
+        let low = [("nostyra_ps2_graphics".to_owned(), "low".to_owned())];
+        assert!(player_core_options(&ps2, rom).is_empty());
+        set("low");
+        assert_eq!(player_core_options(&ps2, rom), low);
+        assert!(player_core_options(&cube, rom).is_empty());
+        set("high");
+        assert!(player_core_options(&ps2, rom).is_empty());
+        let sharper = [("nostyra_gamecube_resolution".to_owned(), "2x".to_owned())];
+        assert_eq!(player_core_options(&cube, rom), sharper);
+
+        // The row of the menu is the setting itself.
+        set("low");
+        let layers = layers_of(&ps2, rom, "nostyra_ps2");
+        let game = (ps2.system, ps2.core);
+        let mut config = EffectiveConfig::from_layers(layers, CliOverrides::default(), game);
+        let mut live = config.resolved().clone();
+        assert_eq!(live.core_options["nostyra_ps2_graphics"], "low");
+        live.core_options
+            .insert("nostyra_ps2_graphics".into(), "normal".into());
+        assert_eq!(config.save_changes(&live, SaveTarget::Game).unwrap(), 1);
+        assert!(player_core_options(&ps2, rom).is_empty());
+        let text = std::fs::read_to_string(&config.layers.game).unwrap();
+        assert!(text.contains("graphics = \"normal\"") && !text.contains("core_options"));
+        config.reset_game_layer().unwrap();
+        assert_eq!(player_core_options(&ps2, rom), low);
     }
 
     #[test]

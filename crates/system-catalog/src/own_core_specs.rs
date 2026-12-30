@@ -5,6 +5,7 @@
 use crate::core_spec_types::{
     CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, SaveStateQuality, CORE_DEFAULTS,
 };
+use crate::graphics_quality::{GRAPHICS_SETTING, RESOLUTION_OPTION};
 use crate::netplay_core_multitap::{
     FOUR_PORTS, GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
 };
@@ -34,6 +35,7 @@ const fn drawing_thread(key: &'static str, live: bool) -> PlayerOption {
         values: &[("enabled", "On"), ("disabled", "Off")],
         live,
         only_on: None,
+        setting: None,
     }
 }
 
@@ -52,6 +54,7 @@ const fn drawing_threads(key: &'static str) -> PlayerOption {
         ],
         live: false,
         only_on: None,
+        setting: None,
     }
 }
 
@@ -215,6 +218,7 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
             ],
             live: false,
             only_on: None,
+            setting: None,
         },
         drawing_thread("nostyra_n64_drawing_thread", false),
     ],
@@ -293,7 +297,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     rumble: true,
     player_options: &[
         PlayerOption {
-            key: "nostyra_gamecube_resolution",
+            key: RESOLUTION_OPTION,
             label: "Resolution",
             values: &[
                 ("1x", "1× (console)"),
@@ -303,6 +307,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
             ],
             live: false,
             only_on: None,
+            setting: None,
         },
         PlayerOption {
             key: WII_CONTROLS_OPTION,
@@ -315,6 +320,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
             ],
             live: true,
             only_on: Some(WII),
+            setting: None,
         },
         PlayerOption {
             key: "nostyra_gamecube_wii_picture",
@@ -322,6 +328,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
             values: &[("16:9", "16:9"), ("4:3", "4:3")],
             live: false,
             only_on: Some(WII),
+            setting: None,
         },
     ],
     ..OWN_CORE
@@ -349,6 +356,14 @@ pub const NOSTYRA_PS2: CoreSpec = CoreSpec {
     netplay: NetplaySupport::No,
     visible_save_file: Some(PS2_CARD_FILE),
     rumble: true,
+    player_options: &[PlayerOption {
+        key: "nostyra_ps2_graphics",
+        label: "Graphics",
+        values: &[("normal", "Normal"), ("low", "Low")],
+        live: true,
+        only_on: Some("ps2"),
+        setting: Some(GRAPHICS_SETTING),
+    }],
     ..OWN_CORE
 };
 

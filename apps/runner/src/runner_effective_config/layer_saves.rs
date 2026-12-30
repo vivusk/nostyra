@@ -6,12 +6,11 @@
 //! launch would use".
 
 use config_layers::{
-    changed_keys, core_option_layer_key, set_layer_value, ConfigError, ResolvedConfig, Value,
-    MENU_OPTION_KEYS,
+    changed_keys, set_layer_value, ConfigError, ResolvedConfig, Value, MENU_OPTION_KEYS,
 };
 
 use super::EffectiveConfig;
-use crate::runner_core_options::player_value;
+use crate::runner_core_options::{layer_key, player_value};
 
 /// Which layer a menu save writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +34,7 @@ impl EffectiveConfig {
         let core_options = self.player_options.iter().filter_map(|option| {
             let value = player_value(option, &live.core_options);
             let saved = player_value(option, &self.resolved.core_options);
-            (value != saved).then(|| (core_option_layer_key(option.key), Value::from(value)))
+            (value != saved).then(|| (layer_key(option), Value::from(value)))
         });
         let changes: Vec<_> = settings.chain(core_options).collect();
         let path = match target {
@@ -57,7 +56,7 @@ impl EffectiveConfig {
         let result = MENU_OPTION_KEYS
             .iter()
             .map(|key| key.to_string())
-            .chain(options.map(|option| core_option_layer_key(option.key)))
+            .chain(options.map(|option| layer_key(option)))
             .try_for_each(|key| set_layer_value(&self.layers.game, &key, None));
         self.reload();
         result

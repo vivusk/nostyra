@@ -3,7 +3,7 @@ import { capabilities } from "../../backend";
 import type { SettingsSectionId } from "../../lib/settings-categories";
 import { SettingsArtworkSection } from "../settings-artwork-section";
 import { ControlsSection } from "./controls-section";
-import { GameplayDefaultsSection } from "./gameplay-defaults-section";
+import { GameplayDefaultsSection, GraphicsSection } from "./gameplay-defaults-section";
 import { SettingsAboutSection } from "./settings-about-section";
 import { SettingsAchievementsSection } from "./settings-achievements-section";
 import { SettingsBiosSection } from "./settings-bios-section";
@@ -28,6 +28,7 @@ export const SETTINGS_SECTIONS: Record<SettingsSectionId, { title: string; Compo
   cores: { title: "Emulator cores", Component: SettingsCoresSection },
   bios: { title: "BIOS", Component: SettingsBiosSection },
   "gameplay-defaults": { title: "Gameplay defaults", Component: GameplayDefaultsSection },
+  graphics: { title: "Graphics", Component: GraphicsSection },
   controls: { title: "Controls", Component: ControlsSection },
   "touch-controls": { title: "Touch controls", Component: TouchControlsSection },
   achievements: { title: "RetroAchievements", Component: SettingsAchievementsSection },

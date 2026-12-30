@@ -523,6 +523,7 @@ flags beat every file. All files are optional; a bad value is ignored with a war
 shader = "crt-geom"      # none (default) | crt-easymode | crt-geom | crt-lottes | zfast-lcd | absolute .slangp path
 scaling = "integer"      # aspect (default) | integer | stretch
 start_fullscreen = true  # desktop only, default false
+graphics = "low"         # normal (default) | low (PlayStation 2) | high (GameCube, Wii; desktop only)
 [latency]
 run_ahead_frames = 1     # 0 (default) | 1 | 2
 [rewind]
@@ -560,6 +561,18 @@ comes first as a "Resume point" card (Continue / Delete).
 
 On desktop, enable **Settings → Gameplay → Gameplay defaults → Start games in fullscreen**
 to open games in borderless fullscreen. A game's Settings can override this default.
+
+**Graphics** (Settings → Gameplay → Gameplay defaults, on phones Settings → Gameplay → Graphics) makes a few systems faster or sharper.
+On desktop and in the browser a game's Settings can override it. It counts from the next start.
+
+- **Low** is for PlayStation 2 games on a device that is too slow for them. While the game falls behind, Nostyra leaves out
+  pictures, never two in a row, so that the game and its sound keep their speed. Motion is less smooth then; the pictures you
+  see look the same. A device that keeps up shows every picture. It needs the core Nostyra PS2.
+- **Normal** shows what the console shows.
+- **High** draws GameCube and Wii games at twice the console's resolution. Only the desktop app has it, with the core Nostyra
+  GameCube. A resolution that you chose in the pause menu counts more.
+
+Other systems and cores play the same with all three. Online play does not use the setting.
 The fullscreen shortcut (F11 by default) still switches modes during play.
 
 ### Controls and hotkeys
@@ -1239,7 +1252,7 @@ in the browser it is the only core, and there is nothing to choose. It also play
   reads it step by step. Expect full speed only for light games on a recent device. No iPhone has been measured yet.
 - **Game files**: `.iso`, `.gcm`, `.rvz`, `.ciso`, `.gcz`, `.dol` and `.m3u`. It does not read `.wia` and `.elf`: for
   those choose Dolphin.
-- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start. Phones and the browser always have 1×.
+- **Resolution**: 1× to 4× the console's, in the pause menu's Options; **Graphics: High** in Settings stands for 2×. It counts from the next start. Phones and the browser always have 1×.
 - **In-game saves**: one memory card per game, `gamecube-card-a.raw` in the game's save folder.
   - The first time you play a game with this core, the saves that Dolphin has for it are copied onto the new card.
     Dolphin's files stay as they are.
@@ -1296,7 +1309,7 @@ choice for the GameCube is one of its own. On phones and in the browser it is th
 - **Pointer**: the mouse over the picture, the right stick, or on phones a finger on the picture. Mouse buttons do nothing. In Dolphin the right stick tilts
   the Remote instead.
 - **Up to four players.** The first Remote is there at once, the others when somebody presses a button on their controller. Remotes vibrate.
-- **Picture**: 16:9 or 4:3, in the pause menu's Options, from the next start. The resolution is chosen there, too. Phones
+- **Picture**: 16:9 or 4:3, in the pause menu's Options, from the next start. The resolution is chosen there, too, or with **Graphics: High** in Settings (2×). Phones
   and the browser have 16:9 at the console's resolution.
 - **In-game saves**: `wii-saves.bin` in the game's save folder. The first time you play a game with this core, Dolphin's
   saves of the game are copied into it; Dolphin's files stay as they are. After that each core has saves of its own, and
@@ -1448,8 +1461,11 @@ not run ([how to switch](#choosing-an-emulator-core-experimental)). On phones an
   all. The touch controls on phones are those of the PlayStation, with both sticks always on.
 - **RetroAchievements** work, as with PCEE2.
 - **Resolution**: that of the console; there is nothing to set.
+- **Too slow?** Set **Graphics** to **Low** in Settings, or on desktop in the pause menu's Options, where it counts at once: the core then
+  leaves out pictures while the game falls behind. On an iPhone 11 Pro a heavy scene of Final Fantasy X went from about 77 to
+  about 99 % of full speed. It does not help where the processor is too slow even without drawing.
 - **Speed**: on a Mac with an M4 Pro a battle in Berwick Saga takes 4 ms and one in Final Fantasy X 7 ms of the 16.7 ms
-  that a picture may take. In Chrome on the same Mac both run at full speed. On phones nothing has been measured.
+  that a picture may take. In Chrome on the same Mac both run at full speed.
 - **The core is young, so save in the game, too.** Those two games were tried by a program that presses buttons. A game
   was also played by hand on a Mac, for a few minutes, but nobody has played one through. Other games may stop,
   or show or play something wrong; then go back to PCEE2. Not tried at all: Windows, Linux, Intel and AMD processors,
