@@ -10,7 +10,8 @@ struct Target {
     depth_format: u32,
     depth_used: u32,
     first_tile: u32,
-    spare: u32,
+    // Always 0, which the compiler does not know.
+    nothing: u32,
 }
 
 struct Corner {
@@ -68,6 +69,25 @@ struct Look {
 // The memory as it was before a shape that reads where it writes.
 @group(0) @binding(7) var<storage, read> copied: array<u32>;
 
+// The same number. A compiler may round a longer calculation differently from one program to
+// the next; it cannot look through this, so all programs draw the same picture.
+fn held(value: f32) -> f32 {
+    return bitcast<f32>(bitcast<u32>(value) ^ goal.nothing);
+}
+
+fn held_3(value: vec3<f32>) -> vec3<f32> {
+    return bitcast<vec3<f32>>(bitcast<vec3<u32>>(value) ^ vec3<u32>(goal.nothing));
+}
+
+fn held_4(value: vec4<f32>) -> vec4<f32> {
+    return bitcast<vec4<f32>>(bitcast<vec4<u32>>(value) ^ vec4<u32>(goal.nothing));
+}
+
+// What lies between three corners, one step at a time.
+fn between(w: vec3<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> vec4<f32> {
+    return held_4(held_4(held_4(a * w.x) + held_4(b * w.y)) + held_4(c * w.z));
+}
+
 // A texel as red, green, blue, alpha.
 fn texel(look: u32, format: u32, base: u32, width: u32, x: u32, y: u32) -> vec4<i32> {
     let at = address(format, base, width, x, y);
@@ -102,30 +122,33 @@ fn wrapped(at: i32, size: i32, mode: u32, low: i32, high: i32) -> u32 {
     switch (mode) {
         case 0u: { return u32(at & (size - 1)); }
         case 1u: { return u32(clamp(at, 0, size - 1)); }
-        case 2u: { return u32(clamp(at, low, high)); }
-        default: { return u32((at & low) | high); }
+        case 2u: { if (REGIONS) { return u32(clamp(at, low, high)); } }
+        default: { if (REGIONS) { return u32((at & low) | high); } }
     }
+    return 0u;
 }
 
 // `u` and `v` in texels of the largest level; `lod` in sixteenths.
 fn sampled(index: u32, u: f32, v: f32, q: f32) -> vec4<i32> {
     let look = &looks[index];
     let filter_bits = (*look).filter_bits;
-    let format = (*look).format;
+    let format = TEXTURE_FORMAT;
     var base = (*look).texture & 0x3FFFu;
     var width = (*look).texture >> 14u;
     var size = vec2<i32>(i32((*look).size & 15u), i32(((*look).size >> 4u) & 15u));
-    var lod = f32((*look).lod) / 16.0;
-    if ((filter_bits & 1u) == 0u) {
-        lod = lod - log2(max(abs(q), 1e-30)) * f32(1u << ((filter_bits >> 19u) & 3u));
-    }
-    let shrinks = (filter_bits >> 6u) & 7u;
-    var smooth_texels = ((filter_bits >> 5u) & 1u) != 0u;
+    var smooth_texels = SMOOTH && ((filter_bits >> 5u) & 1u) != 0u;
     var level = 0;
-    if (lod > 0.0) {
-        smooth_texels = shrinks == 1u || shrinks >= 4u;
-        if (shrinks >= 2u) {
-            level = clamp(i32(floor(lod + 0.5)), 0, i32((filter_bits >> 2u) & 7u));
+    if (DISTANCE) {
+        var lod = f32((*look).lod) / 16.0;
+        if ((filter_bits & 1u) == 0u) {
+            lod = lod - held(log2(max(abs(q), 1e-30))) * f32(1u << ((filter_bits >> 19u) & 3u));
+        }
+        let shrinks = (filter_bits >> 6u) & 7u;
+        if (lod > 0.0) {
+            smooth_texels = shrinks == 1u || shrinks >= 4u;
+            if (shrinks >= 2u) {
+                level = clamp(i32(floor(lod + 0.5)), 0, i32((filter_bits >> 2u) & 7u));
+            }
         }
     }
     var place = vec2<f32>(u, v);
@@ -191,6 +214,19 @@ const FRAME_16: bool = IS_FRAME_16;
 const FRAME_24: bool = IS_FRAME_24;
 const DEPTH_16: bool = IS_DEPTH_16;
 const DEPTH_24: bool = IS_DEPTH_24;
+// What the pass may need; whatever is false here is in none of its looks.
+const TRIANGLES: bool = NEEDS_TRIANGLES;
+const SPRITES: bool = NEEDS_SPRITES;
+const THIN: bool = NEEDS_THIN;
+const TEXTURE: bool = NEEDS_TEXTURE;
+const SMOOTH: bool = NEEDS_SMOOTH;
+const DISTANCE: bool = NEEDS_DISTANCE;
+const REGIONS: bool = NEEDS_REGIONS;
+const SHADED: bool = NEEDS_SHADED;
+const FOG: bool = NEEDS_FOG;
+const BLEND: bool = NEEDS_BLEND;
+const ALPHA_TEST: bool = NEEDS_ALPHA_TEST;
+const FRAME_TEST: bool = NEEDS_FRAME_TEST;
 
 @compute @workgroup_size(16, 16)
 fn draw(
@@ -236,7 +272,7 @@ fn draw(
         let c0 = (*shape).corner;
         var w = vec3<f32>(0.0, 0.0, 1.0);
         var straight = vec2<f32>(0.0, 0.0);
-        if (kind == 0u) {
+        if (TRIANGLES && kind == 0u) {
             let e0 = i32(x) * (*shape).edges[0] + i32(y) * (*shape).edges[1] - (*shape).edges[2];
             let e1 = i32(x) * (*shape).edges[3] + i32(y) * (*shape).edges[4] - (*shape).edges[5];
             let e2 = i32(x) * (*shape).edges[6] + i32(y) * (*shape).edges[7] - (*shape).edges[8];
@@ -251,16 +287,16 @@ fn draw(
                 f32(e1) * 16.0 - f32((rests >> 4u) & 15u),
                 f32(e2) * 16.0 - f32((rests >> 8u) & 15u),
             );
-            w = parts * (*shape).area;
-        } else if (kind == 1u) {
+            w = held_3(held_3(parts) * (*shape).area);
+        } else if (SPRITES && kind == 1u) {
             // A sprite: its corners differ in x and y, everything else is the second one's.
             let a = &corners[c0];
             let b = &corners[c0 + 1u];
             straight = vec2<f32>(
-                f32(i32(x) * 16 - (*a).x) / f32((*b).x - (*a).x),
-                f32(i32(y) * 16 - (*a).y) / f32((*b).y - (*a).y),
+                held(f32(i32(x) * 16 - (*a).x) / f32((*b).x - (*a).x)),
+                held(f32(i32(y) * 16 - (*a).y) / f32((*b).y - (*a).y)),
             );
-        } else if (kind == 2u) {
+        } else if (THIN && kind == 2u) {
             // A line: one pixel for every step along its longer side.
             let a = &corners[c0];
             let b = &corners[c0 + 1u];
@@ -272,14 +308,14 @@ fn draw(
             if (length == 0) {
                 continue;
             }
-            let part = f32(step) / f32(length);
-            let other = select(f32(whole.x), f32(whole.y), along_x) * part;
-            let off = f32(select(from_a.x, from_a.y, along_x)) - other;
+            let part = held(f32(step) / f32(length));
+            let other = held(select(f32(whole.x), f32(whole.y), along_x) * part);
+            let off = held(f32(select(from_a.x, from_a.y, along_x)) - other);
             if (part < 0.0 || part >= 1.0 || off < -8.0 || off >= 8.0) {
                 continue;
             }
-            w = vec3<f32>(1.0 - part, part, 0.0);
-        } else {
+            w = held_3(vec3<f32>(1.0 - part, part, 0.0));
+        } else if (THIN) {
             let a = &corners[c0];
             if (i32(x) != (((*a).x + 8) >> 4u) || i32(y) != (((*a).y + 8) >> 4u)) {
                 continue;
@@ -296,11 +332,11 @@ fn draw(
 
         // Depth.
         var z = (*c).z;
-        if (kind == 0u || kind == 2u) {
+        if ((TRIANGLES && kind == 0u) || (THIN && kind == 2u)) {
             let base = (*a).z;
             let to_b = f32((*b).z) - f32(base);
             let to_c = f32((*c).z) - f32(base);
-            let more = w.y * to_b + w.z * to_c;
+            let more = held(held(w.y * held(to_b)) + held(w.z * held(to_c)));
             if (more >= 0.0) {
                 z = base + u32(more);
                 z = select(z, 0xFFFFFFFFu, z < base);
@@ -320,7 +356,7 @@ fn draw(
                 continue;
             }
         }
-        if (((test >> 14u) & 1u) != 0u && !FRAME_24) {
+        if (FRAME_TEST && ((test >> 14u) & 1u) != 0u && !FRAME_24) {
             if ((frame >> 31u) != ((test >> 15u) & 1u)) {
                 continue;
             }
@@ -328,34 +364,37 @@ fn draw(
 
         // Colour.
         var colour = from_32((*c).rgba);
-        if ((flags & 8u) != 0u && kind != 1u) {
-            let mixed = w.x * vec4<f32>(from_32((*a).rgba)) + w.y * vec4<f32>(from_32((*b).rgba))
-                + w.z * vec4<f32>(from_32((*c).rgba));
+        if (SHADED && (flags & 8u) != 0u && kind != 1u) {
+            let mixed = between(w, vec4<f32>(from_32((*a).rgba)), vec4<f32>(from_32((*b).rgba)),
+                vec4<f32>(from_32((*c).rgba)));
             colour = clamp(vec4<i32>(mixed + vec4<f32>(0.002)), vec4<i32>(0), vec4<i32>(255));
         }
-        if ((flags & 16u) != 0u) {
-            var s: f32;
-            var t: f32;
-            var q: f32;
-            if (kind == 1u) {
-                s = (*a).s + ((*b).s - (*a).s) * straight.x;
-                t = (*a).t + ((*b).t - (*a).t) * straight.y;
-                q = (*b).q;
+        // The place in the texture, and the fog.
+        var inner = vec4<f32>(0.0);
+        if ((TEXTURE || FOG) && (flags & 48u) != 0u && kind != 1u) {
+            inner = between(w, vec4<f32>((*a).s, (*a).t, (*a).q, (*a).fog),
+                vec4<f32>((*b).s, (*b).t, (*b).q, (*b).fog),
+                vec4<f32>((*c).s, (*c).t, (*c).q, (*c).fog));
+        }
+        if (TEXTURE && (flags & 16u) != 0u) {
+            var place: vec3<f32>;
+            if (SPRITES && kind == 1u) {
+                let whole = held_3(vec3<f32>((*b).s - (*a).s, (*b).t - (*a).t, 0.0));
+                let part = held_3(whole * vec3<f32>(straight, 0.0));
+                place = held_3(vec3<f32>((*a).s, (*a).t, (*b).q) + part);
             } else {
-                s = w.x * (*a).s + w.y * (*b).s + w.z * (*c).s;
-                t = w.x * (*a).t + w.y * (*b).t + w.z * (*c).t;
-                q = w.x * (*a).q + w.y * (*b).q + w.z * (*c).q;
+                place = inner.xyz;
             }
             var u: f32;
             var v: f32;
             if ((flags & 256u) != 0u) {
-                u = s / 16.0;
-                v = t / 16.0;
+                u = place.x / 16.0;
+                v = place.y / 16.0;
             } else {
-                u = s / q * f32(1u << ((*look).size & 15u));
-                v = t / q * f32(1u << (((*look).size >> 4u) & 15u));
+                u = held(place.x / place.z) * f32(1u << ((*look).size & 15u));
+                v = held(place.y / place.z) * f32(1u << (((*look).size >> 4u) & 15u));
             }
-            let found = sampled(index, u, v, q);
+            let found = sampled(index, u, v, place.z);
             let with_alpha = (((*look).size >> 8u) & 1u) != 0u;
             switch (((*look).size >> 9u) & 3u) {
                 case 0u: {
@@ -375,10 +414,10 @@ fn draw(
                 }
             }
         }
-        if ((flags & 32u) != 0u) {
+        if (FOG && (flags & 32u) != 0u) {
             var fog = (*b).fog;
             if (kind != 1u) {
-                fog = w.x * (*a).fog + w.y * (*b).fog + w.z * (*c).fog;
+                fog = inner.w;
             }
             let f = clamp(i32(fog), 0, 255);
             let far = from_32((*look).fogcol).xyz;
@@ -392,7 +431,7 @@ fn draw(
         var write_colour = true;
         var write_alpha = true;
         var write_depth = (flags & 0x100000u) == 0u;
-        if ((test & 1u) != 0u) {
+        if (ALPHA_TEST && (test & 1u) != 0u) {
             if (!compares((test >> 1u) & 7u, colour.w, i32((test >> 4u) & 255u))) {
                 switch ((test >> 12u) & 3u) {
                     case 0u: { continue; }
@@ -411,7 +450,7 @@ fn draw(
 
         let there = from_32(frame);
         var result = colour.xyz;
-        let blends = (flags & 64u) != 0u
+        let blends = BLEND && (flags & 64u) != 0u
             && ((flags & 0x20000u) == 0u || colour.w >= 128);
         if (blends) {
             let alpha = (*look).alpha;

@@ -8,6 +8,7 @@ pub mod gpu;
 mod kick;
 mod look;
 pub mod memory;
+mod programs;
 mod reading;
 pub mod registers;
 pub mod scene;

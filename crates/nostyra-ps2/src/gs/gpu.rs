@@ -1,10 +1,11 @@
 //! Draws scenes with wgpu, which runs on every platform and in browsers. The graphics
 //! chip's memory is one buffer, and everything is done to it by compute shaders.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 use super::bins::{Bins, Tiles, PREPARED_WORDS};
 use super::memory::{Pages, WORDS};
+use super::programs::Programs;
 use super::reading::{ranges, Asked};
 use super::scene::{Corner, Look, Move, Scene, Show, Upload, Work, LOOK_WORDS};
 use super::shader::{self, Kind};
@@ -65,7 +66,6 @@ struct Pipelines {
     take: wgpu::ComputePipeline,
     put: wgpu::ComputePipeline,
     show: wgpu::ComputePipeline,
-    draw: HashMap<Kind, wgpu::ComputePipeline>,
 }
 
 pub(super) struct Buffers {
@@ -91,6 +91,7 @@ pub struct Gpu {
     work_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
+    pub(super) programs: Programs,
     pub(super) buffers: Buffers,
     bins: Bins,
     pub shown_size: [u32; 2],
@@ -198,7 +199,6 @@ impl Gpu {
             take: make(&copy, &work_layout, "take"),
             put: make(&copy, &work_layout, "put"),
             show: make(&show, &show_layout, "show"),
-            draw: HashMap::new(),
         };
         let growing = |label| Growing::new(&device, label);
         let buffers = Buffers {
@@ -215,6 +215,7 @@ impl Gpu {
             shown: storage(&device, "shown", SHOWN),
         };
         Self {
+            programs: Programs::new(&device, &draw_layout),
             draw_layout,
             work_layout,
             show_layout,
@@ -276,7 +277,7 @@ impl Gpu {
     }
 }
 
-fn pipeline(
+pub(super) fn pipeline(
     device: &wgpu::Device,
     code: &str,
     layout: &wgpu::BindGroupLayout,
@@ -375,6 +376,7 @@ impl Gpu {
                     let target = pass.target;
                     let own = !pass.own.is_empty();
                     let kind = Kind::of(target.format, target.depth_format, own);
+                    let kind = self.programs.pick(kind.only_for(pass, &scene.looks));
                     if own {
                         planned.push(Planned::Copy(pass.own));
                     }
@@ -465,22 +467,11 @@ impl Chip for Gpu {
     fn draw(&mut self, scene: Scene) {
         let begun = now();
         self.bins.clear();
+        self.programs.collect();
         let mut blocks = Blocks::default();
         let mut data = Vec::new();
         let planned = self.plan(&scene, &mut blocks, &mut data);
         let sorted = now();
-        for step in &planned {
-            if let Planned::Draw(kind, ..) = step {
-                self.pipelines.draw.entry(*kind).or_insert_with(|| {
-                    pipeline(
-                        &self.device,
-                        &shader::draw(*kind),
-                        &self.draw_layout,
-                        "draw",
-                    )
-                });
-            }
-        }
         let mut shapes = Vec::with_capacity(self.bins.shapes.len() * PREPARED_WORDS * 4);
         for shape in &self.bins.shapes {
             words(&mut shapes, &shape.words());
@@ -542,7 +533,10 @@ impl Chip for Gpu {
                     continue;
                 }
                 Planned::Draw(kind, block, count) => {
-                    (&pipelines.draw[&kind], &draw, block, [count, 1])
+                    let Some(program) = self.programs.get(kind) else {
+                        continue;
+                    };
+                    (program, &draw, block, [count, 1])
                 }
                 Planned::Blocks(block, count) => (&pipelines.blocks, &upload, block, [count, 1]),
                 Planned::Parts(block, count) => (&pipelines.parts, &upload, block, [count, 1]),
