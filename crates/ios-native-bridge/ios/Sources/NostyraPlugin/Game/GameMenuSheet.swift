@@ -92,7 +92,7 @@ final class GameMenuSheetViewController: UIViewController {
         ])
 
         stack.addArrangedSubview(buildHeader())
-        stack.addArrangedSubview(buildPrimaryButton())
+        stack.addArrangedSubview(buildMainButtons())
         stack.addArrangedSubview(buildStateTiles())
         stack.addArrangedSubview(buildSlotRow())
         if state.rewindAvailable {
@@ -125,13 +125,16 @@ final class GameMenuSheetViewController: UIViewController {
         if state.benchmarkAvailable {
             stack.addArrangedSubview(buildBenchmarkRow())
         }
+    }
 
-        let divider = UIView()
-        divider.backgroundColor = PadStyle.color(PadStyle.border)
-        divider.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        stack.addArrangedSubview(divider)
-
-        stack.addArrangedSubview(buildExitButton())
+    /// Both at the top, to be seen without scrolling.
+    private func buildMainButtons() -> UIView {
+        let resume = buildPrimaryButton()
+        let exit = buildExitButton()
+        let row = UIStackView(arrangedSubviews: [resume, exit])
+        row.spacing = 13
+        resume.widthAnchor.constraint(equalTo: exit.widthAnchor, multiplier: 1.618).isActive = true
+        return row
     }
 
     private func buildHeader() -> UIView {
@@ -468,7 +471,7 @@ final class GameMenuSheetViewController: UIViewController {
     private func buildExitButton() -> UIView {
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.filled()
-        config.title = "Exit game"
+        config.title = "Exit"
         config.image = UIImage(systemName: "rectangle.portrait.and.arrow.right")
         config.imagePadding = 8
         config.baseBackgroundColor = Self.dangerFill
@@ -481,6 +484,7 @@ final class GameMenuSheetViewController: UIViewController {
         }
         button.configuration = config
         button.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        button.accessibilityLabel = "Exit game"
         button.addTarget(self, action: #selector(handleExit), for: .touchUpInside)
         return button
     }

@@ -149,10 +149,11 @@ private class GameMenuPanel(
         ))
         if (views.wide) {
             val left = column().apply {
-                addView(speedSection())
+                // First, to be seen without scrolling.
+                addView(resume, views.fullWidth(dp(Phi.CONTROL)))
+                addView(exitButton("Exit game"), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
                 addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-                addView(resume, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
-                addView(exitButton(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+                addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
             }
             val right = column().apply { addOptions(this, stretch = true) }
             // Both columns take the taller one's height, so their last rows line up at the bottom.
@@ -165,21 +166,22 @@ private class GameMenuPanel(
             }
             card.addView(columns, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         } else {
-            card.addView(resume, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
+            card.addView(LinearLayout(context).apply {
+                addView(resume, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Phi.GOLDEN))
+                addView(exitButton("Exit"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = dp(Phi.MD)
+                })
+            }, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
             addOptions(card, top = dp(Phi.MD))
             card.addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(Phi.LG)
             })
-            card.addView(View(context).apply { setBackgroundColor(PadStyle.BORDER) }, views.fullWidth(dp(1)).apply {
-                topMargin = dp(Phi.LG)
-            })
-            card.addView(exitButton(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
         }
         return views.content(card, resume, actions.resume)
     }
 
     /** Save and load tiles, the slot row and the switch that some consoles have. With `stretch` the
-     *  tiles grow to fill the column, so in landscape they line up with Resume and the rows with Exit. */
+     *  tiles grow to fill the column, so in landscape both columns end at the same height. */
     private fun addOptions(parent: LinearLayout, top: Int = 0, stretch: Boolean = false) {
         val tiles = LinearLayout(context).apply {
             minimumHeight = dp(Phi.TILE)
@@ -218,12 +220,13 @@ private class GameMenuPanel(
         setOnClickListener { actions.resume() }
     }
 
-    private fun exitButton() = views.row(
+    private fun exitButton(label: String) = views.row(
         views.surface(MenuStyle.DANGER_FILL, dp(Phi.MD), pressed = 0x33ff7a85, focusStroke = MenuStyle.DANGER),
     ).apply {
         gravity = Gravity.CENTER
         addView(views.icon(R.drawable.ic_game_exit, MenuStyle.DANGER, 20))
-        addView(views.text("Exit game", 16f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
+        addView(views.text(label, 16f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
+        contentDescription = "Exit game"
         setOnClickListener { actions.exit() }
     }
 

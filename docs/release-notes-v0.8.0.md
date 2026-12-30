@@ -41,6 +41,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 - **The right buttons for every system.** NES, Game Boy, Game Boy Advance, Sega and Atari games now show the buttons of their own controller, with its names, instead of those of the SNES. The Atari 2600 and 7800 also show the switches of the console.
 - **Save states of every system sync.** With cloud saves on, slots 0–9 and the resume points of Nostyra's cores go between your phone and your computers. If you left a game on two devices before they synced, the newer resume point is used and the other is kept as a backup.
 - **PlayStation memory card 2 is kept** on iPhone and iPad. Saves on the second card were lost when you left the game.
+- **Exit** is at the top of the pause menu, beside **Resume**. You no longer have to scroll for it.
 - The touch stick reacts at once when your thumb comes down beside its middle and stays there.
 - On Android, a slow start of a game no longer causes short gaps in the sound for the rest of it.
 - Disc games that are not in the database keep the name of their file.
