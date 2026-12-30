@@ -980,6 +980,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
     | the camp fire after New Game | 24.9 ms | 10.6 ms | not measured | 20.5 ms, 81 % of full speed |
 
     The battle above was measured on no phone; it costs about as much as the camp fire.
+  - **Berwick Saga's first map without translated code** is held up by the graphics card on an iPhone 11 Pro: 20 ms a field (about 82 % of full speed) before and after the plans, though the processor's work went from 10.9 to 8.0 ms. On the Mac a field went from 5.7 to 4.2 ms.
   - A page takes 440 to 500 MB, 170 to 174 MB of it the core, and the browser's graphics process 120 to 145 MB.
 - Chosen here or concluded from games, because no public document says it:
   - Channels of the scratchpad keep the bus, and the main processor waits when it reaches for a register (concluded from ps2tek and the films of Final Fantasy X).
