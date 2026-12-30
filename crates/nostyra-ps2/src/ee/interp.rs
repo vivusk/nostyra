@@ -15,24 +15,11 @@ impl Console {
         for count in 0..LONGEST {
             let pc = self.cpu.pc;
             let code = self.code_at(pc);
-            if Op(code).is_plain() {
+            let op = Op(code);
+            if op.is_plain() {
                 self.cpu.slice -= 1;
                 self.cpu.pc = pc.wrapping_add(4);
-                self.execute_here(code);
-                continue;
-            }
-            // The vector and the floating-point unit, apart from their branches.
-            let op = Op(code);
-            if op.kind() == 18 && op.rs() != 8 {
-                self.cpu.slice -= cycles(code) as i32;
-                self.cpu.pc = pc.wrapping_add(4);
-                self.vector_unit(op);
-                continue;
-            }
-            if op.kind() == 17 && op.rs() != 8 {
-                self.cpu.slice -= cycles(code) as i32;
-                self.cpu.pc = pc.wrapping_add(4);
-                self.floating(op);
+                self.execute_as(op.kind(), code);
                 continue;
             }
             if branches(code) {
@@ -66,7 +53,8 @@ impl Console {
     }
 
     /// Where a branch goes, if it is taken, and whether it skips its delay slot if not.
-    fn goal(&mut self, code: u32, pc: u32) -> (Option<u32>, bool) {
+    #[inline(always)]
+    pub(super) fn goal(&mut self, code: u32, pc: u32) -> (Option<u32>, bool) {
         let op = Op(code);
         let (rs, rt) = (op.rs(), op.rt());
         let s = self.cpu.r(rs) as i64;
@@ -114,16 +102,17 @@ impl Console {
 
     /// Runs an instruction that is no branch. `pc` is already behind it.
     pub fn execute(&mut self, code: u32) {
-        self.execute_here(code);
+        self.execute_as(Op(code).kind(), code);
     }
 
+    /// `kind` is the instruction's: where that is known, only its part is left of this.
     #[inline(always)]
-    fn execute_here(&mut self, code: u32) {
+    pub(super) fn execute_as(&mut self, kind: u32, code: u32) {
         let op = Op(code);
         let (rs, rt) = (op.rs(), op.rt());
         let at = self.cpu.r32(rs).wrapping_add(op.simm());
         let cpu = &mut self.cpu;
-        match op.kind() {
+        match kind {
             0 => self.special(op),
             1 => match rt {
                 24 => cpu.sa = (cpu.r32(rs) ^ op.uimm()) & 15,
@@ -241,11 +230,16 @@ impl Console {
     }
 
     fn special(&mut self, op: Op) {
+        self.special_as(op.function(), op);
+    }
+
+    #[inline(always)]
+    pub(super) fn special_as(&mut self, function: u32, op: Op) {
         let cpu = &mut self.cpu;
         let (rs, rt, rd, sa) = (op.rs(), op.rt(), op.rd(), op.sa());
         let (s, t) = (cpu.r(rs), cpu.r(rt));
         let (s32, t32) = (s as u32, t as u32);
-        match op.function() {
+        match function {
             0 => cpu.set32(rd, t32 << sa),
             2 => cpu.set32(rd, t32 >> sa),
             3 => cpu.set32(rd, (t32 as i32 >> sa) as u32),

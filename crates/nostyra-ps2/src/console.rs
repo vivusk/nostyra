@@ -103,6 +103,7 @@ pub struct Console {
 
     pub way: Way,
     pub jit: crate::jit::Jit,
+    pub(crate) plans: crate::ee::planned::Plans,
     /// What the program wrote for its makers to read.
     pub said: Vec<u8>,
     /// Things that went wrong or are not there yet, each once.
@@ -117,7 +118,7 @@ kept!(Console {
     third_path, third, third_at, gif_masked, first_path, held_back, resuming, moving,
     vu1_free_at, vu1_begun_at, deadline, events, holds_until, line_seen, fields, next_field,
     timing, halted
-} but way, jit, said, notes, counts);
+} but way, jit, plans, said, notes, counts);
 
 impl Default for Console {
     fn default() -> Self {
@@ -163,6 +164,7 @@ impl Console {
             timing: screen::NTSC,
             way: Way::Interpreter,
             jit: crate::jit::Jit::default(),
+            plans: Default::default(),
             said: Vec::new(),
             notes: Vec::new(),
             counts: Counts::default(),
@@ -234,7 +236,7 @@ impl Console {
             }
             self.cpu.slice = length as i32;
             match self.way {
-                Way::Interpreter => self.interpret_slice(),
+                Way::Interpreter => self.run_plans(),
                 Way::Translated => self.run_translated(),
             }
             self.counts.busy += self.now() - now;
@@ -336,6 +338,7 @@ impl Console {
     /// Something else than the processor wrote to main memory.
     pub fn memory_changed(&mut self, at: u32, bytes: u32) {
         self.jit.memory_changed(at, bytes);
+        self.plans.suspects.memory_changed(at, bytes);
     }
 }
 

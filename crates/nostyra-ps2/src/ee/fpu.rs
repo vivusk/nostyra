@@ -27,10 +27,15 @@ impl Console {
     }
 
     fn single(&mut self, op: Op) {
+        self.single_as(op.function(), op);
+    }
+
+    #[inline(always)]
+    pub(super) fn single_as(&mut self, function: u32, op: Op) {
         let cpu = &mut self.cpu;
         let fd = op.sa() as usize;
         let (s, t) = (cpu.fpr[op.rd()], cpu.fpr[op.rt()]);
-        let result = match op.function() {
+        let result = match function {
             0 => float::add(s, t),
             1 => float::subtract(s, t),
             2 => float::multiply(s, t),
@@ -86,7 +91,7 @@ impl Console {
             41 => float::smaller(s, t),
             48 | 50 | 52 | 54 => {
                 let (s, t) = (float::order_of_value(s), float::order_of_value(t));
-                let holds = match op.function() {
+                let holds = match function {
                     48 => false,
                     50 => s == t,
                     52 => s < t,

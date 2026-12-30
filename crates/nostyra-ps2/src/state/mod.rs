@@ -94,6 +94,7 @@ impl Console {
         std::mem::swap(&mut self.memory, &mut new.memory);
         new.way = self.way;
         new.jit = std::mem::take(&mut self.jit);
+        new.plans = std::mem::take(&mut self.plans);
         new.notes = std::mem::take(&mut self.notes);
         new.said = std::mem::take(&mut self.said);
         new.counts = self.counts;

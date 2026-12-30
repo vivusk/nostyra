@@ -154,7 +154,7 @@ fn the_main_processor_rounds_the_same() {
                     console.cpu.fpr[i] = value.to_bits();
                 }
                 console.cpu.fpr[31] = 0;
-                run(&mut console, way, program.len() as i32 * 40);
+                run(&mut console, Some(way), program.len() as i32 * 40);
                 console.cpu
             });
             let bits = sets.map(|set| set.map(f32::to_bits));

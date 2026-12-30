@@ -3,7 +3,7 @@
 //!
 //! `live <disc> <orders> [card=file]`. An order is a line of its own:
 //! `BUTTONS FIELDS` holds buttons (a hexadecimal number, 0 for none) for so many fields,
-//! `see FILE.png` keeps the picture, `card FILE` the memory card, `sound FILE.wav` what was
+//! `see FILE.png` keeps the picture, `card FILE` the memory card, `state FILE` a save state, `sound FILE.wav` what was
 //! heard since the last time, `end` ends. After each one it says which field it is.
 
 #[allow(dead_code)]
@@ -32,6 +32,13 @@ fn obey(player: &mut Player, order: &str) -> Result<(), String> {
             common::save_png(Path::new(rest), shown.size.map(|n| n as u32), &bytes)
         }
         "card" => std::fs::write(rest, player.console.side.card(0).unwrap_or_default()),
+        "state" => {
+            let mut state = vec![0; player.console.state_size()];
+            if !player.console.save_state(&mut state) {
+                return Err("there is no state now".into());
+            }
+            std::fs::write(rest, state)
+        }
         "sound" => std::fs::write(rest, common::wave(&std::mem::take(&mut player.sound))),
         _ => {
             let buttons = u16::from_str_radix(first, 16).map_err(|e| e.to_string())?;

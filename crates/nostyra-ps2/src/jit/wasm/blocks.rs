@@ -7,10 +7,11 @@ use super::machine::asm::Asm;
 use super::machine::bridge::{Code, Places};
 use super::machine::{code, ROOM, STUBS};
 use super::translate::{Translator, Way};
-use super::{Work, INTERPRET, PAGE};
+use super::{Work, INTERPRET};
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
 use crate::ee::op::{branches, ends_block, Op, LONGEST};
+use crate::suspects::PAGE;
 
 /// How often the interpreter runs a block before it is translated.
 const PATIENCE: u8 = if cfg!(test) { 0 } else { 40 };

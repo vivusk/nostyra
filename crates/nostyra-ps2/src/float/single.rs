@@ -28,13 +28,14 @@ fn numbers<const CLEAN: bool>(bits: &Four) -> Numbers {
     each(|i| f32::from_bits(bits[i]))
 }
 
-/// `lost` is the exact result without `near`.
+/// `lost` is the exact result without `near`. What is too large was rounded to infinity:
+/// one less is the largest number.
 #[inline(always)]
 fn cut(near: &Numbers, lost: &Numbers) -> Four {
     let any = each(|i| all_if(lost[i] != 0.0));
     let apart = each(|i| lost[i].to_bits() ^ near[i].to_bits());
     let back = each(|i| (apart[i] & any[i]) >> 31);
-    held(&each(|i| near[i].to_bits().wrapping_sub(back[i])))
+    each(|i| near[i].to_bits().wrapping_sub(back[i]))
 }
 
 #[inline(always)]
@@ -46,7 +47,9 @@ pub fn add<const CLEAN_A: bool, const CLEAN_B: bool>(a: &Four, b: &Four) -> Four
     let large = each(|i| if first[i] { a[i] } else { b[i] });
     let small = each(|i| if first[i] { b[i] } else { a[i] });
     let lost = each(|i| small[i] - (sum[i] - large[i]));
-    cut(&sum, &lost)
+    let there = each(|i| all_if(sum[i].abs() >= f32::MIN_POSITIVE));
+    let sum = cut(&sum, &lost);
+    each(|i| sum[i] & (there[i] | SIGN))
 }
 
 /// `None`: one of them is too small to tell.

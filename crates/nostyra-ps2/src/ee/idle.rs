@@ -112,23 +112,6 @@ impl Console {
         }
     }
 
-    /// The interpreter's loop.
-    pub fn interpret_slice(&mut self) {
-        let mut turns = 0u32;
-        while self.cpu.slice > 0 {
-            let start = self.cpu.pc;
-            self.interpret_block();
-            if self.cpu.pc == start {
-                turns += 1;
-                if turns.is_multiple_of(16) {
-                    self.shorten(start);
-                }
-            } else {
-                turns = 0;
-            }
-        }
-    }
-
     /// The second vector unit's state as an answer to the program.
     pub fn ask_vu1_busy(&mut self) -> bool {
         let busy = self.vu1_busy();

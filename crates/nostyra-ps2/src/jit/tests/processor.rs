@@ -184,23 +184,34 @@ pub fn console(random: &mut Random, instructions: &[u32]) -> Console {
     console
 }
 
-pub fn run(console: &mut Console, way: Way, cycles: i32) {
-    console.way = way;
+/// `None`: by plans, otherwise what the other two are compared with.
+pub fn run(console: &mut Console, way: Option<Way>, cycles: i32) {
+    console.way = way.unwrap_or(Way::Interpreter);
     console.deadline = cycles as u64;
     console.cpu.slice = cycles;
     match way {
-        Way::Interpreter => {
+        Some(Way::Interpreter) => {
             while console.cpu.slice > 0 {
                 console.interpret_block();
             }
         }
-        Way::Translated => console.run_translated(),
+        Some(Way::Translated) => console.run_translated(),
+        None => console.run_plans(),
     }
 }
 
-/// Runs a program both ways; says what differs.
+/// Runs a program in all ways; says what differs.
 fn compare(seed: u64, instructions: &[u32]) -> Option<String> {
-    let mut both = [Way::Interpreter, Way::Translated].map(|way| {
+    [Some(Way::Translated), None].into_iter().find_map(|way| {
+        Some(format!(
+            "{way:?}: {}",
+            compare_with(way, seed, instructions)?
+        ))
+    })
+}
+
+fn compare_with(other: Option<Way>, seed: u64, instructions: &[u32]) -> Option<String> {
+    let mut both = [Some(Way::Interpreter), other].map(|way| {
         let mut random = Random(seed);
         let mut console = console(&mut random, instructions);
         let cycles = 1 + random.below(instructions.len() as u32 * 2) as i32;
@@ -291,7 +302,7 @@ fn translated_code_really_runs() {
     let mut random = Random(77);
     let program: Vec<u32> = (0..60).map(|_| instruction(&mut random)).collect();
     let mut console = console(&mut random, &program);
-    run(&mut console, Way::Translated, 200);
+    run(&mut console, Some(Way::Translated), 200);
     let work = console.jit.work();
     assert!(work.instructions >= 60, "{work:?}");
 }
@@ -376,7 +387,7 @@ fn waiting_loops_take_the_same_time() {
                                 console.interpret_block();
                             }
                         }
-                        1 => console.interpret_slice(),
+                        1 => console.run_plans(),
                         _ => console.run_translated(),
                     }
                 }

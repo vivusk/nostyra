@@ -6,9 +6,10 @@ use super::calls;
 use super::machine::{self, Stubs, LARGEST_BLOCK};
 use super::memory::{CodeMemory, UNIT};
 use super::translate::{Translator, Way};
-use super::{Work, INTERPRET, PAGE};
+use super::{Work, INTERPRET};
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
+use crate::suspects::PAGE;
 
 /// Room for translated code, in units: instructions of a machine where all have the same
 /// length, or bytes.

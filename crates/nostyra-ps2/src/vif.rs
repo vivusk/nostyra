@@ -230,13 +230,21 @@ fn unpacked(kind: u32, signed: bool, bytes: &[u8]) -> [u32; 4] {
             (all >> 15) << 7,
         ];
     }
-    let part = |i: usize| part(kind, signed, bytes, i);
+    // Not a closure: that would not be copied into the loops for each kind.
+    macro_rules! part {
+        ($i:literal) => {
+            part(kind, signed, bytes, $i)
+        };
+    }
     match kind >> 2 {
-        0 => [part(0); 4],
+        0 => [part!(0); 4],
         // The words that are not there are what the unit has at hand.
-        1 => [part(0), part(1), part(0), part(1)],
-        2 => [part(0), part(1), part(2), 0],
-        _ => each(part),
+        1 => {
+            let (x, y) = (part!(0), part!(1));
+            [x, y, x, y]
+        }
+        2 => [part!(0), part!(1), part!(2), 0],
+        _ => [part!(0), part!(1), part!(2), part!(3)],
     }
 }
 

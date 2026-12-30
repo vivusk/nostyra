@@ -2,7 +2,7 @@
 
 use super::pair::Word;
 use super::{status, Registers, Vector};
-use crate::float::{self, four, four::each};
+use crate::float::{four, four::each};
 
 const SIGN: u32 = 0x8000_0000;
 
@@ -148,25 +148,13 @@ impl Registers {
     }
 
     /// The six bits of `clip`: whether x, y and z lie outside of plus and minus w.
+    #[inline(always)]
     pub fn clipped(&self, op: Word) -> u32 {
         let (s, t) = (&self.vf[op.fs()], &self.vf[op.ft()]);
-        let limit = float::order_of_value(t[3] & !SIGN);
-        (0..3).fold(0, |flags, i| {
-            let value = float::order_of_value(s[i]);
-            // The lowest value of all has no counterpart; it does not appear.
-            flags
-                | u32::from(value > limit) << (i * 2)
-                | u32::from(value < below(limit)) << (i * 2 + 1)
-        })
-    }
-}
-
-/// The key of a number's negative counterpart.
-fn below(order: i32) -> i32 {
-    if order == 0 {
-        0
-    } else {
-        !order
+        let (outside, below) = four::outside(s, t[3] & !SIGN);
+        const PLACES: Vector = [1, 4, 16, 0];
+        let flags = each(|i| outside[i] & PLACES[i] | below[i] & PLACES[i] << 1);
+        flags[0] | flags[1] | flags[2]
     }
 }
 

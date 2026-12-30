@@ -136,6 +136,19 @@ pub fn from_integers(values: &Four, shift: u32) -> Four {
     each(|i| value[i].to_bits() | values[i] & SIGN)
 }
 
+/// For each number, all bits or none: whether it is above `limit`, and whether it is below
+/// its negative counterpart. Both zeros are one, as `super::order_of_value` has it.
+#[inline(always)]
+pub fn outside(numbers: &Four, limit: u32) -> (Four, Four) {
+    let bits = single::held(numbers);
+    let value = each(|i| f32::from_bits(bits[i]));
+    let limit = f32::from_bits(super::operand(limit));
+    (
+        each(|i| all_if(value[i] > limit)),
+        each(|i| all_if(value[i] < -limit)),
+    )
+}
+
 /// The keys by which numbers compare, see `super::order`.
 #[inline(always)]
 fn order(bits: &Four) -> [i32; 4] {

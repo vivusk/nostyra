@@ -137,6 +137,31 @@ fn integers_and_back_four_at_once() {
 }
 
 #[test]
+fn four_are_outside_of_a_limit_as_their_keys_say() {
+    let mut numbers: Vec<u32> = numbers().flat_map(|(a, b)| [a, b]).collect();
+    numbers.extend([
+        0,
+        SIGN,
+        1,
+        SIGN | 1,
+        0x7F80_0000,
+        0xFF80_0000,
+        0x7FFF_FFFF,
+        0,
+    ]);
+    for (part, limit) in numbers.as_chunks::<4>().0.iter().zip(numbers.iter().rev()) {
+        let limit = limit & !SIGN;
+        let (above, below) = four::outside(part, limit);
+        for i in 0..4 {
+            let key = order_of_value(part[i]);
+            let (high, low) = (order_of_value(limit), order_of_value(limit | SIGN));
+            assert_eq!(above[i] != 0, key > high, "{:08X} {limit:08X}", part[i]);
+            assert_eq!(below[i] != 0, key < low, "{:08X} {limit:08X}", part[i]);
+        }
+    }
+}
+
+#[test]
 fn four_at_once_are_the_same() {
     type Both = (
         fn(&four::Four, &four::Four) -> four::Four,

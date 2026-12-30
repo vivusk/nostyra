@@ -32,10 +32,9 @@ mod tests;
 
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
+#[cfg(translates)]
+use crate::suspects::Suspects;
 use crate::vu::Vu;
-
-/// Bytes of main memory that are looked at together when something was written there.
-const PAGE: u32 = 4096;
 
 /// Why translated code came back: the next block is one for the interpreter.
 #[cfg(translates)]
@@ -51,65 +50,9 @@ pub struct Work {
     pub cleared: u64,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
-    Data,
-    /// Blocks were made from it.
-    Code,
-    /// And it may have been written since.
-    Suspect,
-}
-
-/// Pages from which code was translated, and whether that may have changed.
-struct Suspects {
-    pages: Vec<Page>,
-    any: bool,
-}
-
-impl Suspects {
-    fn new() -> Self {
-        Self {
-            pages: vec![Page::Data; RAM_BYTES / PAGE as usize],
-            any: false,
-        }
-    }
-
-    #[cfg(translates)]
-    fn is_empty(&self) -> bool {
-        !self.any
-    }
-
-    #[cfg(translates)]
-    fn watch(&mut self, page: u32) {
-        if let Some(page) = self.pages.get_mut(page as usize) {
-            *page = Page::Code;
-        }
-    }
-
-    #[cfg(translates)]
-    fn take(&mut self) -> Vec<u32> {
-        self.any = false;
-        let all: Vec<u32> = (0..self.pages.len() as u32)
-            .filter(|page| self.pages[*page as usize] == Page::Suspect)
-            .collect();
-        for &page in &all {
-            self.pages[page as usize] = Page::Code;
-        }
-        all
-    }
-
-    fn suspect(&mut self, first: usize, last: usize) {
-        let end = (last + 1).min(self.pages.len());
-        for page in &mut self.pages[first.min(end)..end] {
-            if *page == Page::Code {
-                *page = Page::Suspect;
-                self.any = true;
-            }
-        }
-    }
-}
-
+#[derive(Default)]
 pub struct Jit {
+    #[cfg(translates)]
     suspects: Suspects,
     /// Away while it runs.
     #[cfg(translates)]
@@ -120,20 +63,6 @@ pub struct Jit {
     units: Option<Box<units::Units>>,
     #[cfg(translates)]
     refused: bool,
-}
-
-impl Default for Jit {
-    fn default() -> Self {
-        Self {
-            suspects: Suspects::new(),
-            #[cfg(translates)]
-            blocks: None,
-            #[cfg(translates)]
-            units: None,
-            #[cfg(translates)]
-            refused: false,
-        }
-    }
 }
 
 impl Jit {
@@ -148,10 +77,10 @@ impl Jit {
     }
 
     pub fn memory_changed(&mut self, at: u32, bytes: u32) {
-        let first = at as usize & (RAM_BYTES - 1);
-        let last = first + bytes.max(1) as usize - 1;
-        self.suspects
-            .suspect(first / PAGE as usize, last / PAGE as usize);
+        #[cfg(translates)]
+        self.suspects.memory_changed(at, bytes);
+        #[cfg(not(translates))]
+        let _ = (at, bytes);
     }
 
     #[cfg(translates)]
@@ -186,7 +115,7 @@ impl Jit {
 impl Console {
     /// The program says that it wrote code.
     pub fn code_changed(&mut self) {
-        self.jit.memory_changed(0, RAM_BYTES as u32);
+        self.memory_changed(0, RAM_BYTES as u32);
     }
 
     pub fn run_translated(&mut self) {
@@ -196,7 +125,7 @@ impl Console {
             self.jit.blocks = Some(blocks);
             return;
         }
-        self.interpret_slice();
+        self.run_plans();
     }
 
     /// Runs a program of a vector unit; gives the cycles it took.

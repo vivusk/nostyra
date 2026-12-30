@@ -26,6 +26,7 @@ pub mod player;
 pub mod screen;
 mod services;
 pub mod side;
+mod suspects;
 pub mod time;
 pub mod timers;
 pub mod vif;
