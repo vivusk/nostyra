@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
@@ -49,6 +50,9 @@ internal class GameToolbar(
         showAnalog(false)
         addView(chipSpace, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
+
+    /** The only button that is always in here. */
+    val button: View? get() = analogChip
 
     fun showAnalog(enabled: Boolean) {
         val chip = analogChip ?: return

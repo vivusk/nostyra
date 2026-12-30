@@ -95,7 +95,7 @@ final class PadEditorViewController: UIViewController {
         padOverlay.frame = bounds
         padOverlay.applyLayout(layout, touchHidden: false)
         editor.frame = bounds
-        editor.show(layout, edits: edits)
+        editor.show(layout, edits: edits, fixed: toolbar.buttonBoxes(in: view))
     }
 }
 #endif

@@ -145,6 +145,7 @@
 		C9F2F4D46AB9D2B5499F7200 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 753977DB811E17FF43EC8045 /* CoreImage.framework */; };
 		CCB20230D0139202FECC9F9D /* GameShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = BC3C64A51738315039317C06 /* GameShaders.metal */; };
 		CD9017BE3DDA84B38366E501 /* SyncTreeIo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F30B38381D64843E6B74C2A /* SyncTreeIo.swift */; };
+		CEA55FB63AC7A1CAF5CDA851 /* PadSnap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 499318927DAA99F62E30CD86 /* PadSnap.swift */; };
 		CF0197E7057C598E9AB13659 /* CartridgeCoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AB5653004EEB9BBCBEBAFF /* CartridgeCoresTests.swift */; };
 		CF750B3F7D4C4F3CC78F5591 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DFFC754F08A6FDB5BFF106AC /* PrivacyInfo.xcprivacy */; };
 		D20E2B4A73ECB43C832EE8E4 /* OwnCoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18907C813B39C4BE327DF8D6 /* OwnCoresTests.swift */; };
@@ -326,6 +327,7 @@
 		47FE7FE345F97D92E654A4C7 /* input_catalog_commands.rs */ = {isa = PBXFileReference; path = input_catalog_commands.rs; sourceTree = "<group>"; };
 		481DB5A8E14476BE09A8D727 /* dev_seed_commands.rs */ = {isa = PBXFileReference; path = dev_seed_commands.rs; sourceTree = "<group>"; };
 		488708B25C9CBF97EFF23AE1 /* state.rs */ = {isa = PBXFileReference; path = state.rs; sourceTree = "<group>"; };
+		499318927DAA99F62E30CD86 /* PadSnap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSnap.swift; sourceTree = "<group>"; };
 		49FA2CA0866B97EBFB519842 /* GameSpeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSpeed.swift; sourceTree = "<group>"; };
 		4CC098A9FDF391971928FD7A /* nostyra-test.gb */ = {isa = PBXFileReference; path = "nostyra-test.gb"; sourceTree = "<group>"; };
 		4DCAC85A232DBFD0969AA662 /* GameDualScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDualScreen.swift; sourceTree = "<group>"; };
@@ -587,6 +589,7 @@
 		FA913E1D269BA38884EB68E6 /* artwork_auto_fetch_hook.rs */ = {isa = PBXFileReference; path = artwork_auto_fetch_hook.rs; sourceTree = "<group>"; };
 		FB1779A842C0D8BC264B06FF /* achievements */ = {isa = PBXFileReference; lastKnownFileType = folder; name = achievements; path = "../../../../../test-assets/achievements"; sourceTree = SOURCE_ROOT; };
 		FBDC529BE50F04425CF775CA /* RumbleSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RumbleSchedule.swift; sourceTree = "<group>"; };
+		FC614EE0856FE4ECB6604F15 /* installer_handoff_commands.rs */ = {isa = PBXFileReference; path = installer_handoff_commands.rs; sourceTree = "<group>"; };
 		FE1A9EB247FF2AE3FA32A297 /* mobile_touch_controls_tests.rs */ = {isa = PBXFileReference; path = mobile_touch_controls_tests.rs; sourceTree = "<group>"; };
 		FEA6FB12315D20DD1FF5F5CD /* play_session_worker.rs */ = {isa = PBXFileReference; path = play_session_worker.rs; sourceTree = "<group>"; };
 		FF1F48944A934760E730DF9C /* value_spans.rs */ = {isa = PBXFileReference; path = value_spans.rs; sourceTree = "<group>"; };
@@ -665,6 +668,7 @@
 				1260F99133C0A14645A334CB /* PadLayoutsSimple.swift */,
 				16B98CC3CC12C47A31903DEB /* PadLayoutsWii.swift */,
 				8D12DB35E02AC77E4E06357C /* PadProfile.swift */,
+				499318927DAA99F62E30CD86 /* PadSnap.swift */,
 				341ECDC5F262E1FC90796064 /* PadTouches.swift */,
 				FBDC529BE50F04425CF775CA /* RumbleSchedule.swift */,
 				68CCD481E25F3DDD2B380D1E /* WiiGrip.swift */,
@@ -1125,6 +1129,7 @@
 				17DF80AD55055D615145ABFB /* input_catalog_commands_tests.rs */,
 				47FE7FE345F97D92E654A4C7 /* input_catalog_commands.rs */,
 				35E7FE8CD0F492E6948F3FFA /* input_config_view.rs */,
+				FC614EE0856FE4ECB6604F15 /* installer_handoff_commands.rs */,
 				8FCF1580C6384F8008E4775A /* library_commands.rs */,
 				61C014BB1647C650D31D5887 /* log_commands.rs */,
 				A3AA17C5F1DBC98EF987EBE2 /* memory_card_commands.rs */,
@@ -1170,18 +1175,18 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_87AF20EF-D562-40EF-830F-9284EAC249EB" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
-		"TEMP_C3524500-EE74-49F4-9AFE-9B499A0C9287" /* x86_64 */ = {
+		"TEMP_02E02486-F5C4-4E4B-862E-FE5302BB1112" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
+			sourceTree = "<group>";
+		};
+		"TEMP_C9467D07-269E-4E98-9B19-6DB6BD031208" /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = arm64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1446,6 +1451,7 @@
 				872555BC5AA27ACDCF9E9D53 /* PadLayoutsSimple.swift in Sources */,
 				B486A240916F64DBEE64FAD3 /* PadLayoutsWii.swift in Sources */,
 				4A1A57DB51FAEA8B802EBC1D /* PadProfile.swift in Sources */,
+				CEA55FB63AC7A1CAF5CDA851 /* PadSnap.swift in Sources */,
 				798B7F542D7E259BE9D9AB7A /* PadStyle.swift in Sources */,
 				5D74D537FDD110DC98A77E5A /* PadTouches.swift in Sources */,
 				C131E2DFC1655ECCCF9C39A7 /* PenView.swift in Sources */,

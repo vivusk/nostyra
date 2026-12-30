@@ -628,8 +628,10 @@ difficulty (A and B) and Colour / B/W, on the 7800 Select, Reset, Pause and the 
 Lynx has A, B, Option 1, Option 2 and Pause.
 
 **Your own touch layout.** Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch
-controls**. Drag a button to move it, also Menu, save, load, rewind and fast-forward. Tap a button and then the eye to hide
-it; it still shows, faded, while you edit. Menu can be moved but not hidden. Drag the picture to move it, or tap it to make
+controls**. Drag a button to move it, also Menu, save, load, rewind and fast-forward. Close to the middle line of another
+button or of the screen it goes to that line, which then shows. Buttons never cover each other: one that you drag onto
+another stops beside it. Tap a button and then the eye to hide it; it still shows, faded, while you edit, and other buttons
+may take its place. To select it below another button, tap there again. Menu can be moved but not hidden. Drag the picture to move it, or tap it to make
 it smaller or larger. Every change is kept at once; **Reset** puts everything back and **Undo** takes that back.
 Systems with the same buttons share your changes (NES, Game Boy and Game Boy Color, for example). Portrait and
 landscape, phone and tablet size each have their own. The other ways to hold a Wii Remote and the other screen sizes of

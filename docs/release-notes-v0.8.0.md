@@ -37,7 +37,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 ## iPhone, iPad and Android
 
 - **Seven new systems** (experimental): Nintendo DS, Nintendo 64, Dreamcast, PSP, GameCube, Wii and PlayStation 2, each with touch controls. They are demanding: older devices may be too slow. On iPhone and iPad only light GameCube, Wii and PlayStation 2 games can reach full speed.
-- **Arrange the touch controls your way.** Move or hide any button, also save, load and fast-forward, and move or resize the picture. Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch controls**. Menu can be moved but not hidden.
+- **Arrange the touch controls your way.** Move or hide any button, also save, load and fast-forward, and move or resize the picture. Buttons line up by themselves and never cover each other. Choose **Edit controls** in the menu of a game, or a system in **Settings → Gameplay → Touch controls**. Menu can be moved but not hidden.
 - **The right buttons for every system.** NES, Game Boy, Game Boy Advance, Sega and Atari games now show the buttons of their own controller, with its names, instead of those of the SNES. The Atari 2600 and 7800 also show the switches of the console.
 - **Save states of every system sync.** With cloud saves on, slots 0–9 and the resume points of Nostyra's cores go between your phone and your computers. If you left a game on two devices before they synced, the newer resume point is used and the other is kept as a backup.
 - **PlayStation memory card 2 is kept** on iPhone and iPad. Saves on the second card were lost when you left the game.

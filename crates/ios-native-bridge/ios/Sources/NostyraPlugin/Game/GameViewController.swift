@@ -222,7 +222,7 @@ final class GameViewController: UIViewController {
         padOverlay.frame = bounds
         padOverlay.applyLayout(layout, touchHidden: touchHidden)
         editor?.frame = bounds
-        editor?.show(layout, edits: edits)
+        editor?.show(layout, edits: edits, fixed: toolbar.buttonBoxes(in: view))
         rewindOverlay.frame = bounds
         saveRetryOverlay.frame = bounds
     }

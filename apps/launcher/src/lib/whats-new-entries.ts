@@ -116,6 +116,7 @@ export const RELEASE_NEWS: ReleaseNews = {
       details: [
         "Choose Edit controls in the menu of a game, or a system in Settings → Gameplay → Touch controls.",
         "Drag a button to move it, also Menu, save, load, rewind and fast-forward. Tap it and then the eye to hide it. Menu always stays.",
+        "Buttons line up with each other and with the middle of the screen, and never cover each other.",
         "Drag the picture to move it, or tap it to change its size.",
         "Systems with the same buttons share your changes. Portrait and landscape each have their own.",
       ],

@@ -55,8 +55,10 @@ class PadEditorTest {
         fingers.lift(0)
         arrange()
         val after = screen.boxes.getValue(PadControl.A)
-        assertEquals(before.left - 60, after.left, 1f)
-        assertEquals(before.top - 40, after.top, 1f)
+        // It may have gone to a line close by.
+        assertEquals(before.left - 60, after.left, 7f)
+        assertEquals(before.top - 40, after.top, 7f)
+        assertTrue(screen.solidsBeside(PadControl.A).none { it.clashes(screen.solid(PadControl.A)!!, 1f) })
 
         checkNotNull(find(editor, "Hide A")).performClick()
         screen.editing = false

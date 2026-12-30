@@ -36,6 +36,10 @@ internal class PadEditor(
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = MenuStyle.NOSTYRA
+        strokeWidth = 1.5f * density
+    }
     private val dashes = DashPathEffect(floatArrayOf(6 * density, 5 * density), 0f)
     private val hiddenIcon = checkNotNull(context.getDrawable(R.drawable.ic_game_eye_off)).mutate()
     private val card = LinearLayout(context).apply {
@@ -56,6 +60,10 @@ internal class PadEditor(
     private var downY = 0f
     private var start = Box.ZERO
     private var dragging = false
+    /** Selected before the finger came down. */
+    private var selectedBefore: Selection? = null
+    /** While a finger drags: with what the control or the picture is in line. */
+    private var guides: List<SnapGuide> = emptyList()
 
     init {
         setWillNotDraw(false)
@@ -75,6 +83,7 @@ internal class PadEditor(
             beforeReset = null
             cardAt = null
             pointer = -1
+            guides = emptyList()
             select(null)
         }
         placeCard()
@@ -144,7 +153,17 @@ internal class PadEditor(
         addView(iconButton(
             if (hidden) R.drawable.ic_game_eye_off else R.drawable.ic_game_eye,
             if (hidden) "Show ${screen.nameOf(control)}" else "Hide ${screen.nameOf(control)}",
-        ) { change(screen.edits.toggle(control)) })
+        ) { toggle(control) })
+    }
+
+    /** Its place may have been taken while it was hidden. */
+    private fun toggle(control: PadControl) {
+        val edits = screen.edits.toggle(control)
+        val box = screen.boxes[control]
+        val from = screen.defaultBoxes[control]
+        val free = if (control in edits.hidden) null else
+            screen.solid(control)?.freeBeside(screen.solidsBeside(control), screen.window, density)
+        change(if (free == null || from == null || free == box) edits else edits.move(control, from.shiftTo(free, screen.window)))
     }
 
     private fun pictureRow() = LinearLayout(context).apply {
@@ -233,6 +252,7 @@ internal class PadEditor(
                 downX = event.x
                 downY = event.y
                 dragging = false
+                selectedBefore = selected
                 val touched = touched(event.x, event.y)
                 select(touched)
                 start = when {
@@ -249,16 +269,28 @@ internal class PadEditor(
                 val dy = event.getY(index) - downY
                 if (!dragging && hypot(dx, dy) < touchSlop) return true
                 dragging = true
-                val target = start.movedTo(start.left + dx, start.top + dy, screen.window)
+                val window = screen.window
+                val target = start.movedTo(start.left + dx, start.top + dy, window)
                 screen.edits = if (selection.control == null) {
-                    screen.edits.copy(picture = screen.defaultPicture.centerShiftTo(target, screen.window))
+                    val place = target.alignedWith(emptyList(), window, density)
+                    guides = snapGuides(place, emptyList(), window, density)
+                    screen.edits.copy(picture = screen.defaultPicture.centerShiftTo(place, window))
                 } else {
                     val from = screen.defaultBoxes[selection.control] ?: return true
-                    screen.edits.move(selection.control, from.shiftTo(target, screen.window))
+                    val others = screen.solidsBeside(selection.control)
+                    // Without room it stays where it is.
+                    val place = screen.solid(selection.control)?.copy(box = target)?.placedBeside(others, window, density)
+                        ?: return true
+                    guides = snapGuides(place, others.map { it.box }, window, density)
+                    screen.edits.move(selection.control, from.shiftTo(place, window))
                 }
+                invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                guides = emptyList()
+                invalidate()
                 if (dragging) change(screen.edits)
+                else if (event.actionMasked == MotionEvent.ACTION_UP) selectBelow()
                 dragging = false
                 pointer = -1
             }
@@ -266,11 +298,20 @@ internal class PadEditor(
         return true
     }
 
-    /** The smallest under the finger, as a button may lie on the picture or on the D-pad. */
-    private fun touched(x: Float, y: Float): Selection? {
-        fun Box.has() = x in left..right && y in top..bottom
-        val control = screen.boxes.filterValues { it.has() }.minByOrNull { it.value.width * it.value.height }?.key
-        return if (control != null) Selection(control) else Selection(null).takeIf { pictureOutline().has() }
+    private fun Box.has(x: Float, y: Float) = x in left..right && y in top..bottom
+
+    /** The smallest first, as a button may lie on the D-pad, and those that show before the hidden. */
+    private fun controlsAt(x: Float, y: Float) = screen.boxes.filterValues { it.has(x, y) }.entries
+        .sortedWith(compareBy({ it.key in screen.edits.hidden }, { it.value.width * it.value.height })).map { it.key }
+
+    private fun touched(x: Float, y: Float): Selection? =
+        controlsAt(x, y).firstOrNull()?.let { Selection(it) } ?: Selection(null).takeIf { pictureOutline().has(x, y) }
+
+    /** Another tap selects what lies below. */
+    private fun selectBelow() {
+        val here = controlsAt(downX, downY)
+        val index = here.indexOf(selectedBefore?.control)
+        if (index >= 0) select(Selection(here[(index + 1) % here.size]))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -284,6 +325,10 @@ internal class PadEditor(
                 hiddenIcon.setBounds((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
                 hiddenIcon.draw(canvas)
             }
+        }
+        for (guide in guides) {
+            if (guide.vertical) canvas.drawLine(guide.at, guide.from, guide.at, guide.to, guidePaint)
+            else canvas.drawLine(guide.from, guide.at, guide.to, guide.at, guidePaint)
         }
     }
 

@@ -39,8 +39,9 @@ extension GameScreenTests {
         let before = try button(.a, game).frame
         drag(editor, from: CGPoint(x: before.midX, y: before.midY), by: CGPoint(x: -40, y: -30))
         let after = try button(.a, game).frame
-        XCTAssertEqual(after.minX, before.minX - 40, accuracy: 1)
-        XCTAssertEqual(after.minY, before.minY - 30, accuracy: 1)
+        // It may have gone to a line close by.
+        XCTAssertEqual(after.minX, before.minX - 40, accuracy: 7)
+        XCTAssertEqual(after.minY, before.minY - 30, accuracy: 7)
         try XCTUnwrap(label("Hide A", in: editor)).sendActions(for: .primaryActionTriggered)
         XCTAssertEqual(try button(.a, game).alpha, 0.3, accuracy: 0.01)
         let bar = try button(.menu, game).frame

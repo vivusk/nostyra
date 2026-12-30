@@ -35,6 +35,11 @@ public struct GameScreenControlLayout: Equatable, Sendable {
     public let inToolbar: Bool
     public let alpha: Float
 
+    /// What it takes up on the screen.
+    public var solid: Solid {
+        Solid(placement.control, shape: placement.shape, box: box, density: 1)
+    }
+
     public init(
         placement: Placement, box: Box, style: ControlStyleSpec,
         defaultBox: Box? = nil, inToolbar: Bool = false, alpha: Float = 1

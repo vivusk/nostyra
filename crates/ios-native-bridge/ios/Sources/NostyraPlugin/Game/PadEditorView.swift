@@ -24,6 +24,10 @@ final class PadEditorView: UIView {
     private let onDone: () -> Void
 
     private var layout: GameScreenLayout?
+    /// What lies on the screen and cannot be moved.
+    private var fixed: [Box] = []
+    /// While a finger drags: with what the control or the picture is in line.
+    private var guides: [SnapGuide] = []
     private(set) var edits = PadEdits()
     private var selected: Selection?
     /// What Reset has put away, until the next change.
@@ -36,6 +40,8 @@ final class PadEditorView: UIView {
     private var downAt = CGPoint.zero
     private var start = Box.zero
     private var dragging = false
+    /// Selected before the finger came down.
+    private var selectedBefore: Selection?
 
     init(
         kind: PadKind,
@@ -71,15 +77,17 @@ final class PadEditorView: UIView {
     }
 
     /// The game screen as it is arranged now, with these changes.
-    func show(_ layout: GameScreenLayout, edits: PadEdits) {
+    func show(_ layout: GameScreenLayout, edits: PadEdits, fixed: [Box] = []) {
         if let old = self.layout, old.editsKey != layout.editsKey {
             // Turned or resized, the device has other changes to show.
             selected = nil
             beforeReset = nil
             cardAt = nil
             finger = nil
+            guides = []
         }
         self.layout = layout
+        self.fixed = fixed
         self.edits = edits
         if !dragging || finger == nil { showCard() }
         placeCard()
@@ -137,9 +145,20 @@ final class PadEditorView: UIView {
             card.addArrangedSubview(row([
                 hint(hidden ? "Hidden while you play" : "Shown while you play"),
                 button(symbol: hidden ? "eye.slash" : "eye", name: hidden ? "Show \(name)" : "Hide \(name)") { [weak self] in
-                    self?.change { $0.toggle(control) }
+                    self?.toggle(control)
                 },
             ]))
+        }
+    }
+
+    /// Its place may have been taken while it was hidden.
+    private func toggle(_ control: PadControl) {
+        change { edits in
+            edits.toggle(control)
+            guard !edits.hidden.contains(control), let layout, let item = item(control),
+                  let free = item.solid.free(beside: others(than: control), in: layout.window, density: 1),
+                  free != item.box else { return }
+            edits.move(control, by: item.defaultBox.shift(to: free, in: layout.window))
         }
     }
 
@@ -220,16 +239,28 @@ final class PadEditorView: UIView {
 
     private var outline: Box { layout?.pictureOutline(aspect: pictureAspect()) ?? .zero }
 
-    /// The smallest under the finger, as a button may lie on the picture or on the D-pad.
+    /// The smallest first, as a button may lie on the D-pad, and those that show before the hidden.
+    private func controls(at point: CGPoint) -> [Selection] {
+        func order(_ item: GameScreenControlLayout) -> (Int, Float) {
+            (edits.hidden.contains(item.placement.control) ? 1 : 0, item.box.width * item.box.height)
+        }
+        return (layout?.allControls ?? []).filter { $0.box.cgRect.contains(point) }
+            .sorted { order($0) < order($1) }.map { .control($0.placement.control) }
+    }
+
     private func touched(_ point: CGPoint) -> Selection? {
-        let control = (layout?.allControls ?? []).filter { $0.box.cgRect.contains(point) }
-            .min { $0.box.width * $0.box.height < $1.box.width * $1.box.height }
-        if let control { return .control(control.placement.control) }
-        return outline.cgRect.contains(point) ? .picture : nil
+        controls(at: point).first ?? (outline.cgRect.contains(point) ? .picture : nil)
     }
 
     private func item(_ control: PadControl) -> GameScreenControlLayout? {
         layout?.allControls.first { $0.placement.control == control }
+    }
+
+    /// What a control must not cover. One that is hidden is in nobody's way.
+    private func others(than control: PadControl) -> [Solid] {
+        (layout?.allControls ?? [])
+            .filter { $0.placement.control != control && !edits.hidden.contains($0.placement.control) }
+            .map(\.solid) + fixed.map { Solid(box: $0, corner: 8) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -237,6 +268,7 @@ final class PadEditorView: UIView {
         finger = touch
         downAt = touch.location(in: self)
         dragging = false
+        selectedBefore = selected
         selected = touched(downAt)
         switch selected {
         case .picture: start = layout.frame.game
@@ -254,14 +286,21 @@ final class PadEditorView: UIView {
         let by = CGPoint(x: at.x - downAt.x, y: at.y - downAt.y)
         guard dragging || hypot(by.x, by.y) >= Self.slop else { return }
         dragging = true
-        let target = start.moved(toX: start.left + Float(by.x), y: start.top + Float(by.y), in: layout.window)
+        var target = start.moved(toX: start.left + Float(by.x), y: start.top + Float(by.y), in: layout.window)
         var next = edits
         switch selected {
         case .picture:
+            target = aligned(target, with: [], in: layout.window, density: 1)
+            guides = snapGuides(of: target, with: [], in: layout.window, density: 1)
             next.picture = layout.defaultFrame.game.centerShift(to: target, in: layout.window)
         case .control(let control):
-            guard let from = item(control)?.defaultBox else { return }
-            next.move(control, by: from.shift(to: target, in: layout.window))
+            guard let item = item(control) else { return }
+            let others = others(than: control)
+            let solid = Solid(box: target, corner: item.solid.corner)
+            // Without room it stays where it is.
+            guard let place = solid.placed(beside: others, in: layout.window, density: 1) else { return }
+            guides = snapGuides(of: place, with: others.map(\.box), in: layout.window, density: 1)
+            next.move(control, by: item.defaultBox.shift(to: place, in: layout.window))
         }
         // The next layout, which brings them back, may come after the finger lets go.
         edits = next
@@ -275,7 +314,19 @@ final class PadEditorView: UIView {
     private func letGo(_ touches: Set<UITouch>) {
         guard let finger, touches.contains(finger) else { return }
         self.finger = nil
-        if dragging { change { _ in } }
+        guides = []
+        setNeedsDisplay()
+        if dragging {
+            change { _ in }
+        } else if let selectedBefore {
+            // Another tap selects what lies below.
+            let here = controls(at: downAt)
+            if let index = here.firstIndex(of: selectedBefore) {
+                selected = here[(index + 1) % here.count]
+                showCard()
+                placeCard()
+            }
+        }
         dragging = false
     }
 
@@ -293,6 +344,17 @@ final class PadEditorView: UIView {
             let box = item.box.cgRect
             eye.draw(at: CGPoint(x: box.midX - eye.size.width / 2, y: box.midY - eye.size.height / 2))
         }
+        guides.forEach(drawGuide)
+    }
+
+    private func drawGuide(_ guide: SnapGuide) {
+        let at = CGFloat(guide.at), from = CGFloat(guide.from), to = CGFloat(guide.to)
+        let path = UIBezierPath()
+        path.move(to: guide.vertical ? CGPoint(x: at, y: from) : CGPoint(x: from, y: at))
+        path.addLine(to: guide.vertical ? CGPoint(x: at, y: to) : CGPoint(x: to, y: at))
+        path.lineWidth = 1.5
+        Self.accent.setStroke()
+        path.stroke()
     }
 
     private func drawOutline(_ box: Box, strong: Bool, dashed: Bool) {

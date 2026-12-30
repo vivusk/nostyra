@@ -31,6 +31,14 @@ final class GameToolbarView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Where its own button lies, in the coordinates of `view`.
+    func buttonBoxes(in view: UIView) -> [Box] {
+        guard !isHidden, let analogButton else { return [] }
+        layoutIfNeeded()
+        let frame = analogButton.convert(analogButton.bounds, to: view)
+        return [Box(left: Float(frame.minX), top: Float(frame.minY), right: Float(frame.maxX), bottom: Float(frame.maxY))]
+    }
+
     func showAnalog(_ enabled: Bool) {
         guard let button = analogButton else { return }
         let accentColor = PadStyle.color(profile.accent)

@@ -1,6 +1,7 @@
 package com.nostyra.launcher
 
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -173,6 +174,21 @@ internal class GameScreenLayout(
     fun nameOf(control: PadControl): String = when (control) {
         PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control).contentDescription.toString()
         else -> control.spokenLabel(profile.kind)
+    }
+
+    fun solid(control: PadControl): Solid? = boxes[control]?.let { box ->
+        Solid.of(control, placements.firstOrNull { it.control == control }?.shape, box, density)
+    }
+
+    /** What [control] must not cover. One that is hidden is in nobody's way. */
+    fun solidsBeside(control: PadControl): List<Solid> {
+        val fixed = toolbar.button?.takeIf { arrangement.below }?.let { button ->
+            val bounds = Rect(0, 0, button.width, button.height)
+            offsetDescendantRectToMyCoords(button, bounds)
+            val box = Box(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+            Solid(box, 8 * density)
+        }
+        return boxes.keys.filter { it != control && it !in edits.hidden }.mapNotNull(::solid) + listOfNotNull(fixed)
     }
 
     /** Whether a picture of this shape is drawn larger at [scale] than now. */
