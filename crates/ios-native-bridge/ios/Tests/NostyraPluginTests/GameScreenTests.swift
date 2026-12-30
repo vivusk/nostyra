@@ -84,7 +84,7 @@ final class GameScreenTests: XCTestCase {
         overlay.touchesEnded([finger], with: nil)
     }
 
-    private func turn(_ game: GameViewController, portrait: Bool) async throws {
+    func turn(_ game: GameViewController, portrait: Bool) async throws {
         let scene = try XCTUnwrap(game.view.window?.windowScene)
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: portrait ? .portrait : .landscapeRight))
         try await wait("the screen did not turn") { self.portrait(game) == portrait }

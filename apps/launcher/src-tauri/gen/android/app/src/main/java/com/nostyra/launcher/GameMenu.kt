@@ -140,49 +140,54 @@ private class GameMenuPanel(
     fun build(): MenuContent {
         val card = views.card(vertical = true)
         val resume = primaryButton()
-        card.addView(views.titleRow(
-            views.title(
-                state.label?.uppercase() ?: "NOSTYRA", "Paused",
-                "Slot ${state.slot} · ${if (state.slotSaved) "Saved" else "Empty"} · ${state.speed.label}",
-            ),
-            views.closeButton("Close menu", actions.resume),
-        ))
         if (views.wide) {
+            // Two columns under no common title, so that all of it shows at once on a phone's low screen.
+            card.setPadding(dp(Phi.LG), dp(Phi.MD), dp(Phi.LG), dp(Phi.MD))
             val left = column().apply {
-                // First, to be seen without scrolling.
-                addView(resume, views.fullWidth(dp(Phi.CONTROL)))
-                addView(exitButton("Exit game"), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
-                addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-                addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+                // No close button: it would stand in the middle of the card, and Resume does the same.
+                addView(title())
+                addView(mainButtons(resume), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+                addStateRows(this)
             }
-            val right = column().apply { addOptions(this, stretch = true) }
+            val right = column().apply {
+                addOptions(this)
+                addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
+                addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
             // Both columns take the taller one's height, so their last rows line up at the bottom.
-            val columns = LinearLayout(context).apply {
-                // Golden split: the options column is φ times the speed/resume column.
+            card.addView(LinearLayout(context).apply {
                 addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-                addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Phi.GOLDEN).apply {
+                addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                     leftMargin = dp(Phi.LG)
                 })
-            }
-            card.addView(columns, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+            }, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT))
         } else {
-            card.addView(LinearLayout(context).apply {
-                addView(resume, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Phi.GOLDEN))
-                addView(exitButton("Exit"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = dp(Phi.MD)
-                })
-            }, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
-            addOptions(card, top = dp(Phi.MD))
+            card.addView(views.titleRow(title(), views.closeButton("Close menu", actions.resume)))
+            card.addView(mainButtons(resume), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
+            addStateRows(card)
+            card.addView(View(context), LinearLayout.LayoutParams(0, dp(Phi.MD)))
+            addOptions(card)
             card.addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(Phi.LG)
+                topMargin = dp(Phi.SM)
             })
         }
         return views.content(card, resume, actions.resume)
     }
 
-    /** Save and load tiles, the slot row and the switch that some consoles have. With `stretch` the
-     *  tiles grow to fill the column, so in landscape both columns end at the same height. */
-    private fun addOptions(parent: LinearLayout, top: Int = 0, stretch: Boolean = false) {
+    private fun title() = views.title(
+        state.label?.uppercase() ?: "NOSTYRA", "Paused",
+        "Slot ${state.slot} · ${if (state.slotSaved) "Saved" else "Empty"} · ${state.speed.label}",
+    )
+
+    private fun mainButtons(resume: View) = LinearLayout(context).apply {
+        addView(resume, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Phi.GOLDEN))
+        addView(exitButton(), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+            leftMargin = dp(Phi.MD)
+        })
+    }
+
+    /** Save and load tiles and the slot row. */
+    private fun addStateRows(parent: LinearLayout) {
         val tiles = LinearLayout(context).apply {
             minimumHeight = dp(Phi.TILE)
             addView(tile("Save state", R.drawable.ic_game_save, enabled = true, actions.save),
@@ -190,24 +195,25 @@ private class GameMenuPanel(
             addView(tile("Load state", R.drawable.ic_game_load, enabled = state.slotSaved, actions.load),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(Phi.MD) })
         }
-        parent.addView(tiles, if (stretch) {
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = top }
-        } else {
-            views.fullWidth(dp(Phi.TILE)).apply { topMargin = top }
-        })
+        parent.addView(tiles, views.fullWidth(dp(Phi.TILE)).apply { topMargin = dp(Phi.MD) })
         parent.addView(slotRow(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+    }
+
+    /** The switches that some consoles have and the way to the editor, each with the gap below it. */
+    private fun addOptions(parent: LinearLayout) {
+        fun add(row: View) = parent.addView(
+            row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(Phi.MD) },
+        )
         state.analog?.let { on ->
-            val row = switchRow("Analog mode", "Use the touch sticks", on, actions.toggleAnalog)
-            parent.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+            add(switchRow("Analog mode", "Use the touch sticks", on, actions.toggleAnalog))
         }
         state.lidClosed?.let { closed ->
-            val row = switchRow("Close the lid", "Some puzzles need it; open it again to go on", closed, actions.toggleLid)
-            parent.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+            add(switchRow("Close the lid", "Some puzzles need it; open it again to go on", closed, actions.toggleLid))
         }
         state.grip?.let { grip ->
-            parent.addView(gripRow(grip), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+            add(gripRow(grip))
         }
-        parent.addView(editRow(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+        add(editRow())
     }
 
     private fun primaryButton() = views.row(
@@ -220,12 +226,12 @@ private class GameMenuPanel(
         setOnClickListener { actions.resume() }
     }
 
-    private fun exitButton(label: String) = views.row(
+    private fun exitButton() = views.row(
         views.surface(MenuStyle.DANGER_FILL, dp(Phi.MD), pressed = 0x33ff7a85, focusStroke = MenuStyle.DANGER),
     ).apply {
         gravity = Gravity.CENTER
         addView(views.icon(R.drawable.ic_game_exit, MenuStyle.DANGER, 20))
-        addView(views.text(label, 16f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
+        addView(views.text("Exit", 16f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
         contentDescription = "Exit game"
         setOnClickListener { actions.exit() }
     }

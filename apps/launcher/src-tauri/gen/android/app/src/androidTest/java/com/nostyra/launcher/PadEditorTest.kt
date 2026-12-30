@@ -68,13 +68,14 @@ class PadEditorTest {
 
         // The Game Boy has the same pad, the SNES another one.
         val gameBoy = screen("GB").apply { layoutAt(390, 844) }
-        assertEquals(screen.edits, gameBoy.edits)
+        // Kept with five decimals.
+        val changed = store[screen.editsKey]
+        assertEquals(changed, gameBoy.edits)
         assertEquals(PadEdits(), screen("SNES").apply { layoutAt(390, 844) }.edits)
         // Turned, it has changes of its own.
         gameBoy.layoutAt(844, 390)
         assertEquals(PadEdits(), gameBoy.edits)
 
-        val changed = screen.edits
         checkNotNull(find(editor, "Reset")).performClick()
         assertEquals(PadEdits(), store[screen.editsKey])
         checkNotNull(find(editor, "Undo")).performClick()

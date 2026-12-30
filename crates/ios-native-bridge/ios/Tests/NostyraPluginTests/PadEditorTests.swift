@@ -20,28 +20,6 @@ extension GameScreenTests {
         return try XCTUnwrap(views(PadButtonView.self, in: game.view).first { $0.control == control })
     }
 
-    func testExitShowsWithoutScrollingTheMenu() async throws {
-        let game = try await open("nostyra_nes", "nes", label: "NES")
-        try press(.menu, game)
-        try await wait("no menu") { game.presentedViewController is GameMenuSheetViewController }
-        let menu = try XCTUnwrap(game.presentedViewController)
-        try await wait("the menu did not open") { !menu.isBeingPresented }
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let window = try XCTUnwrap(menu.view.window)
-        let exit = try XCTUnwrap(label("Exit game", in: menu.view))
-        let frame = exit.convert(exit.bounds, to: window)
-        XCTAssertTrue(window.bounds.contains(frame), "\(frame)")
-        XCTAssertLessThanOrEqual(try XCTUnwrap(exit.titleLabel).intrinsicContentSize.width, exit.bounds.width)
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let attachment = XCTAttachment(image: image)
-        attachment.lifetime = .keepAlways
-        attachment.name = "menu"
-        add(attachment)
-        try await close(game)
-    }
-
     func testAButtonIsMovedHiddenAndPutBack() async throws {
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("pad-edits:") {
             UserDefaults.standard.removeObject(forKey: key)

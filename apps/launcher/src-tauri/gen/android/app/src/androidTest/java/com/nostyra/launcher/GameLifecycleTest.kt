@@ -30,7 +30,7 @@ class GameLifecycleTest {
     private fun menuAction(scenario: ActivityScenario<GameActivity>, label: String) {
         // Coming from the slots, the menu is open already.
         scenario.onActivity { control(it.window.decorView, "Menu")!!.performClick() }
-        // Upright, Exit is a shorter word that is spoken in full.
+        // The button says only Exit; the full words are its description.
         tap(if (label == "Exit game") withContentDescription(label) else withText(label))
     }
 

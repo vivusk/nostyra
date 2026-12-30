@@ -12,13 +12,22 @@ final class GameMenuSheetViewController: UIViewController {
     private static let danger = PadStyle.color(0xffff7a85)
     private static let dangerFill = PadStyle.color(0x1fff7a85)
     private static let onAccent = PadStyle.color(0xff0d0e14)
+    private static let spacing: CGFloat = 13
+    private static let margin: CGFloat = 21
+    private static let top: CGFloat = 20
+    private static let bottom: CGFloat = 24
+    private static let padWidth: CGFloat = 440
 
     private var state: GameMenuState
     private let actions: GameMenuActions
     private var didInvokeTerminalAction = false
 
     private let scrollView = UIScrollView()
-    private let stack = UIStackView()
+    /// One above the other when upright, side by side on a phone on its side.
+    private let columns = UIStackView()
+    private let stack = GameMenuSheetViewController.column()
+    private let moreStack = GameMenuSheetViewController.column()
+    private let closeButton = UIButton(type: .system)
     private let subtitleLabel = UILabel()
     private let saveDetailLabel = UILabel()
     private let loadTile = UIControl()
@@ -37,12 +46,13 @@ final class GameMenuSheetViewController: UIViewController {
 
         if UIDevice.current.userInterfaceIdiom == .pad {
             modalPresentationStyle = .formSheet
-            preferredContentSize = CGSize(width: 440, height: 560)
         } else {
             modalPresentationStyle = .pageSheet
             if let sheet = sheetPresentationController {
-                sheet.detents = [.medium(), .large()]
-                sheet.prefersGrabberVisible = true
+                // As high as the menu, so that all of it shows at once.
+                sheet.detents = [.custom { [weak self] context in
+                    self.map { min($0.menuHeight(), context.maximumDetentValue) }
+                }]
                 sheet.preferredCornerRadius = 21
             }
         }
@@ -59,6 +69,36 @@ final class GameMenuSheetViewController: UIViewController {
 
         setupLayout()
         applyState()
+        if modalPresentationStyle == .formSheet {
+            preferredContentSize = CGSize(width: Self.padWidth, height: menuHeight(width: Self.padWidth))
+        }
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let flat = traitCollection.verticalSizeClass == .compact
+        guard flat != (columns.axis == .horizontal) else { return }
+        columns.axis = flat ? .horizontal : .vertical
+        columns.alignment = flat ? .top : .fill
+        columns.distribution = flat ? .fillEqually : .fill
+        columns.spacing = flat ? 21 : Self.spacing
+        // It would stand in the middle of the menu; Resume does the same.
+        closeButton.isHidden = flat
+    }
+
+    private func menuHeight(width: CGFloat? = nil) -> CGFloat {
+        loadViewIfNeeded()
+        let size = CGSize(width: (width ?? view.bounds.width) - 2 * Self.margin, height: 0)
+        return Self.top + Self.bottom + columns.systemLayoutSizeFitting(
+            size, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        ).height.rounded(.up)
+    }
+
+    private static func column() -> UIStackView {
+        let column = UIStackView()
+        column.axis = .vertical
+        column.spacing = spacing
+        return column
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -70,14 +110,14 @@ final class GameMenuSheetViewController: UIViewController {
 
     private func setupLayout() {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.alwaysBounceVertical = true
         view.addSubview(scrollView)
 
-        stack.axis = .vertical
-        stack.spacing = 13
-        stack.alignment = .fill
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(stack)
+        columns.axis = .vertical
+        columns.spacing = Self.spacing
+        columns.addArrangedSubview(stack)
+        columns.addArrangedSubview(moreStack)
+        columns.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(columns)
 
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -85,10 +125,10 @@ final class GameMenuSheetViewController: UIViewController {
             scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
 
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 21),
-            stack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -21),
-            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
+            columns.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: Self.top),
+            columns.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: Self.margin),
+            columns.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -Self.margin),
+            columns.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -Self.bottom),
         ])
 
         stack.addArrangedSubview(buildHeader())
@@ -96,38 +136,37 @@ final class GameMenuSheetViewController: UIViewController {
         stack.addArrangedSubview(buildStateTiles())
         stack.addArrangedSubview(buildSlotRow())
         if state.rewindAvailable {
-            stack.addArrangedSubview(buildRewindRow())
+            moreStack.addArrangedSubview(buildRewindRow())
         }
         if state.analog != nil {
             let row = buildSwitchRow(
                 "Analog mode", detail: "Use the touch sticks", analogSwitch, #selector(handleAnalogToggle)
             )
             analogRowView = row
-            stack.addArrangedSubview(row)
+            moreStack.addArrangedSubview(row)
         }
         if state.lidClosed != nil {
-            stack.addArrangedSubview(buildSwitchRow(
+            moreStack.addArrangedSubview(buildSwitchRow(
                 "Close the lid", detail: "Some puzzles need it; open it again to go on",
                 lidSwitch, #selector(handleLidToggle)
             ))
         }
         if state.grip != nil {
             gripRow.addTarget(self, action: #selector(handleNextGrip), for: .touchUpInside)
-            stack.addArrangedSubview(gripRow)
+            moreStack.addArrangedSubview(gripRow)
         }
         if state.controlsEditable {
             let row = GameMenuDetailRow(title: "Edit controls")
             row.show(detail: "Move or hide buttons, resize the picture")
             row.addTarget(self, action: #selector(handleEditControls), for: .touchUpInside)
-            stack.addArrangedSubview(row)
+            moreStack.addArrangedSubview(row)
         }
-        stack.addArrangedSubview(buildSpeedSection())
+        moreStack.addArrangedSubview(buildSpeedSection())
         if state.benchmarkAvailable {
-            stack.addArrangedSubview(buildBenchmarkRow())
+            moreStack.addArrangedSubview(buildBenchmarkRow())
         }
     }
 
-    /// Both at the top, to be seen without scrolling.
     private func buildMainButtons() -> UIView {
         let resume = buildPrimaryButton()
         let exit = buildExitButton()
@@ -155,7 +194,6 @@ final class GameMenuSheetViewController: UIViewController {
         titles.axis = .vertical
         titles.spacing = 3
 
-        let closeButton = UIButton(type: .system)
         closeButton.setImage(
             UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)),
             for: .normal

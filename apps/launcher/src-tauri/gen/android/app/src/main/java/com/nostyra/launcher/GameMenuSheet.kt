@@ -150,7 +150,8 @@ internal class MenuViews(val context: Context) {
         val root = FrameLayout(context).apply {
             setBackgroundColor(MenuStyle.SCRIM)
             fitsSystemWindows = true
-            setPadding(dp(Phi.LG), dp(Phi.LG), dp(Phi.LG), dp(Phi.LG))
+            val edge = dp(if (wide) Phi.SM else Phi.LG)
+            setPadding(dp(Phi.LG), edge, dp(Phi.LG), edge)
             setOnClickListener { outside() }
             val scroll = ScrollView(context).apply {
                 isVerticalScrollBarEnabled = false
