@@ -24,7 +24,7 @@ export function OtherCoreStatesNote({ game }: { game: GameDetail }) {
       {choice !== null && (
         <button
           type="button"
-          onClick={() => navigate({ page: "settings", category: "emulation" })}
+          onClick={() => navigate({ page: "settings", category: "gameplay", section: "cores" })}
           className="cursor-pointer self-start border-0 bg-transparent p-0 font-body text-sm font-bold text-link"
         >
           Open Settings

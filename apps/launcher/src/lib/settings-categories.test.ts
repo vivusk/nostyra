@@ -1,7 +1,7 @@
 // node --test: Settings categories gating and which category opens.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveSettingsCategory, settingsCategories, type SettingsCapabilities } from "./settings-categories.ts";
+import { orderedSections, resolveSettingsCategory, settingsCategories, type SettingsCapabilities } from "./settings-categories.ts";
 
 const desktop: SettingsCapabilities = {
   coreDownload: true,
@@ -18,13 +18,12 @@ const web: SettingsCapabilities = {
   updateCheck: false,
 };
 
-test("desktop shows all five categories with every section in order", () => {
+test("desktop shows all four categories with every section in order", () => {
   assert.deepEqual(
     settingsCategories(desktop).map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
-      ["emulation", ["cores", "bios"]],
-      ["gameplay", ["gameplay-defaults", "controls"]],
+      ["gameplay", ["gameplay-defaults", "controls", "cores", "bios"]],
       ["online", ["achievements", "cloud-saves", "netplay"]],
       ["app", ["data-folder", "updates", "about"]],
     ],
@@ -34,14 +33,13 @@ test("desktop shows all five categories with every section in order", () => {
 });
 
 test("web hides Online and the capability-gated sections", () => {
-  const cores = settingsCategories(web).find((c) => c.id === "emulation")?.sections;
-  assert.deepEqual(cores, ["cores", "bios"], "a choice of cores, but no downloads");
+  const gameplay = settingsCategories(web).find((c) => c.id === "gameplay")?.sections;
+  assert.deepEqual(gameplay, ["gameplay-defaults", "controls", "cores", "bios"], "a choice of cores, but no downloads");
   assert.deepEqual(
     settingsCategories(web, false, true).map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
-      ["emulation", ["bios"]],
-      ["gameplay", ["gameplay-defaults", "controls"]],
+      ["gameplay", ["gameplay-defaults", "controls", "bios"]],
       ["app", ["data-folder", "about"]],
     ],
   );
@@ -53,21 +51,28 @@ test("Android shows only the sections backed by its launcher and game activity",
     categories.map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
-      ["emulation", ["cores"]],
-      ["gameplay", ["touch-controls"]],
+      ["gameplay", ["touch-controls", "cores"]],
       ["online", ["achievements", "cloud-saves"]],
       ["app", ["about"]],
     ],
   );
-  assert.equal(resolveSettingsCategory("emulation", "online", categories), "emulation");
   assert.equal(resolveSettingsCategory("gameplay", "online", categories), "gameplay");
 });
 
-test("a mobile app with one core per system has no Emulation category", () => {
+test("a mobile app with one core per system has only the touch controls under Gameplay", () => {
   const categories = settingsCategories(desktop, true, true);
-  assert.deepEqual(categories.map((c) => c.id), ["library", "gameplay", "online", "app"]);
-  assert.equal(resolveSettingsCategory("emulation", "online", categories), "online");
-  assert.equal(resolveSettingsCategory("emulation", "emulation", categories), "library");
+  assert.deepEqual(categories.find((c) => c.id === "gameplay")?.sections, ["touch-controls"]);
+});
+
+test("a section that a link asks for comes first", () => {
+  const gameplay = settingsCategories(desktop).find((c) => c.id === "gameplay");
+  assert.deepEqual(orderedSections(gameplay, "bios"), ["bios", "gameplay-defaults", "controls", "cores"]);
+  assert.deepEqual(orderedSections(gameplay), gameplay?.sections);
+  assert.deepEqual(orderedSections(gameplay, "about"), gameplay?.sections);
+});
+
+test("Emulation, remembered from an older version, opens the first category", () => {
+  assert.equal(resolveSettingsCategory(null, "emulation", settingsCategories(desktop)), "library");
 });
 
 test("Online with only netplay holds just netplay", () => {

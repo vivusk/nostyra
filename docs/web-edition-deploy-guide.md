@@ -145,7 +145,7 @@ Browser check (the owner, or an agent with a real browser):
 3. Step 2 "Where to keep saves and settings" → pick a folder (e.g. `Documents\Nostyra`) or
    browser storage → Library. Play a game: it starts in the page; quit with "Exit game".
    Games play on Nostyra's own cores by default. To check EmulatorJS too, choose the other core of a system
-   under Settings → Emulation → Core per system and play again.
+   under Settings → Gameplay → Core per system and play again.
    Then Settings → Online → Cloud saves → Local folder → pick a folder: it says "Last synced just now", and after a
    game "Saves synced".
 4. Open `/play/` in a **second tab** → "Nostyra Online is already open".

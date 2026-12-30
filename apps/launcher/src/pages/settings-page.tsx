@@ -6,12 +6,12 @@ import { SettingsSection } from "../components/settings/settings-section-card";
 import { SETTINGS_SECTIONS } from "../components/settings/settings-section-registry";
 import { useCoreChoices } from "../hooks/use-core-choices";
 import { useSetupState } from "../hooks/use-library-queries";
-import { resolveSettingsCategory, settingsCategories } from "../lib/settings-categories";
+import { orderedSections, resolveSettingsCategory, settingsCategories } from "../lib/settings-categories";
 import { useNavigation } from "../navigation/navigation-context";
 import { readLastSettingsCategory, writeLastSettingsCategory } from "../navigation/settings-category-memory";
 import { PageHeader } from "./page-header";
 
-/** Settings: one category's sections at a time (Library, Emulation, Gameplay, Online, App).
+/** Settings: one category's sections at a time (Library, Gameplay, Online, App).
  *  The route's `category` picks it; otherwise the last one opened. */
 export function SettingsPage() {
   const { route, navigate } = useNavigation();
@@ -24,7 +24,10 @@ export function SettingsPage() {
     readLastSettingsCategory(),
     categories,
   );
-  const sections = categories.find((category) => category.id === active)?.sections ?? [];
+  const sections = orderedSections(
+    categories.find((category) => category.id === active),
+    route.page === "settings" ? route.section : undefined,
+  );
 
   useEffect(() => writeLastSettingsCategory(active), [active]);
 

@@ -1,7 +1,7 @@
 // Settings page categories: which sections each category holds, filtered by the build's
 // capabilities. Pure (no imports) so `node --test` runs it directly.
 
-export const SETTINGS_CATEGORY_IDS = ["library", "emulation", "gameplay", "online", "app"] as const;
+export const SETTINGS_CATEGORY_IDS = ["library", "gameplay", "online", "app"] as const;
 export type SettingsCategoryId = (typeof SETTINGS_CATEGORY_IDS)[number];
 
 export type SettingsSectionId =
@@ -46,8 +46,17 @@ export function settingsCategories(
   // The BIOS importer also needs filesystem paths, while mobile pickers return document URIs.
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
-    { id: "emulation", label: "Emulation", sections: [["cores", (!mobile && caps.coreDownload) || !noCoreChoice], ["bios", !mobile]] },
-    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile], ["touch-controls", mobile]] },
+    {
+      id: "gameplay",
+      label: "Gameplay",
+      sections: [
+        ["gameplay-defaults", !mobile],
+        ["controls", !mobile],
+        ["touch-controls", mobile],
+        ["cores", (!mobile && caps.coreDownload) || !noCoreChoice],
+        ["bios", !mobile],
+      ],
+    },
     {
       id: "online",
       label: "Online",
@@ -58,6 +67,13 @@ export function settingsCategories(
   return all
     .map(({ id, label, sections }) => ({ id, label, sections: sections.filter(([, on]) => on).map(([s]) => s) }))
     .filter((category) => category.sections.length > 0);
+}
+
+/** The sections of a category; one that a link asks for comes first, as the page is long. */
+export function orderedSections(category: SettingsCategory | undefined, first?: SettingsSectionId): SettingsSectionId[] {
+  const sections = category?.sections ?? [];
+  if (!first || !sections.includes(first)) return sections;
+  return [first, ...sections.filter((id) => id !== first)];
 }
 
 /** requested (if shown) → remembered (if shown) → first category. Only ids in `categories`

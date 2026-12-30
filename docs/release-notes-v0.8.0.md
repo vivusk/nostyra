@@ -23,7 +23,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 ## Desktop
 
 - **Windows installer.** Besides the portable zip there is now a setup program. The first time, it asks for your data folder and, if you like, your ROM folder, which Nostyra then scans when you first start it. Later versions install over it without asking for the folders again, and uninstalling leaves your library, saves and settings alone. [How to install](https://github.com/vivusk/nostyra/blob/v0.8.0/docs/user-guide.md#install-windows).
-- **Choose the core when you play.** Every system has a second core to choose: on the game's page, in the window that opens when you press Play, or in **Settings → Emulation**. It is one choice for all games of the system.
+- **Choose the core when you play.** Every system has a second core to choose: on the game's page, in the window that opens when you press Play, or in **Settings → Gameplay**. It is one choice for all games of the system.
 - **Large games appear at once.** PlayStation, Dreamcast, PSP and Nintendo DS games over 32 MB are listed as soon as the beginning of the file is read; the rest is read in the background. Games that you move to another drive are recognised without being read again.
 - **Much smaller save states**, for every core. In our tests a Wii state shrank from 100 MB to 27 MB and one of the Nintendo 64 from 17 MB to 1 MB, so cloud saves have less to send.
 - **Save states of your other computers are safe.** If a computer had synced a game with **Also sync save states** off, turning it on could delete the states of your other computers. Update Nostyra on every computer that you sync: older versions still do it.

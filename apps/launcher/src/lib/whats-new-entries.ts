@@ -31,7 +31,7 @@ export const RELEASE_NEWS: ReleaseNews = {
       summary: "Switch cores on the game's page or when you press Play.",
       details: [
         "Every system with two cores has a list to choose from: below the Play button on the game's page, and in the window that opens when you press Play.",
-        "The list shows the core chosen in Settings → Emulation. It is one choice for all games of the system, and it counts from the next time you play.",
+        "The list shows the core chosen in Settings → Gameplay. It is one choice for all games of the system, and it counts from the next time you play.",
         "While a Nostyra core is chosen, a short note names the other core to try if the game does not run.",
         "The window also tells you when the other core has kept save states of the game.",
       ],

@@ -150,7 +150,7 @@ uploaded: the site is static files, your ROMs and saves stay on your computer, u
   [limits](#nostyra-psp-experimental) of their own. GameCube, Wii and PlayStation 2 games need [WebGPU](#nostyra-gamecube-experimental) and a fast computer. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
   browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu, except how you hold a
   [Wii Remote](#wii-games-with-nostyra-gamecube-experimental).
-- **Nostyra's own cores (Experimental)** play by default. For the 13 other systems, Settings → Emulation → Core per
+- **Nostyra's own cores (Experimental)** play by default. For the 13 other systems, Settings → Gameplay → Core per
   system offers the EmulatorJS core beside ours. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
   resume point, PlayStation memory card 2, the four Dreamcast cards, the cards of Nostyra GameCube and Nostyra PS2, the saves of PSP and Wii games and Lynx cartridge saves, if both use the same Data folder and the same

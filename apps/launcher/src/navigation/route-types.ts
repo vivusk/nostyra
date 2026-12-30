@@ -1,6 +1,6 @@
 // App routes: state-based (no URL bar, five pages), with a back stack for Detail and What's New.
 import type { GameFilter, GameSort } from "../api/tauri-commands";
-import type { SettingsCategoryId } from "../lib/settings-categories";
+import type { SettingsCategoryId, SettingsSectionId } from "../lib/settings-categories";
 
 export type Route =
   | { page: "home" }
@@ -10,8 +10,8 @@ export type Route =
   /** `entryId`: one change, opened from the list. */
   | { page: "whats-new"; entryId?: string }
   /** Deep link "/settings/<category>" is this route (the app has no URL). No `category` →
-   *  the last category opened (see `settings-category-memory.ts`). */
-  | { page: "settings"; category?: SettingsCategoryId };
+   *  the last category opened (see `settings-category-memory.ts`). `section`: the one to show first. */
+  | { page: "settings"; category?: SettingsCategoryId; section?: SettingsSectionId };
 
 export type RootPage = Exclude<Route["page"], "detail">;
 
