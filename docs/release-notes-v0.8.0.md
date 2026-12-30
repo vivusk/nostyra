@@ -45,7 +45,7 @@ A core is the part of the app that acts as the console. Nostyra now has cores of
 - **PlayStation memory card 2 is kept** on iPhone and iPad. Saves on the second card were lost when you left the game.
 - The pause menu opens in full, so you no longer have to pull it up or scroll. **Exit** is beside **Resume**.
 - The touch stick reacts at once when your thumb comes down beside its middle and stays there.
-- On Android, a slow start of a game no longer causes short gaps in the sound for the rest of it.
+- A slow start of a game no longer causes short gaps in the sound for the rest of it.
 - Disc games that are not in the database keep the name of their file.
 
 ## Nostyra Online

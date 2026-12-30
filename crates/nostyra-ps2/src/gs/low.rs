@@ -14,6 +14,9 @@ use super::scene::{Corner, Lines, Shape, Show};
 use super::Gs;
 use crate::vu::planned::sum;
 
+/// The computer has to be so much faster than needed. The app that runs the core takes time
+/// of its own, which cannot be seen here, and sound breaks off before every bit is used up.
+const RESERVE: f64 = 1.15;
 /// Fields that may be owed; a program that stops for longer owes no more than that.
 const MOST_OWED: f64 = 4.0;
 /// From so many fields owed on, a picture is left out.
@@ -65,7 +68,7 @@ impl Low {
 
     /// A call took so many fields' time for so many fields.
     pub fn took(&mut self, time: f64, fields: f64) {
-        self.owed = (self.owed + time - fields).clamp(0.0, MOST_OWED);
+        self.owed = (self.owed + time * RESERVE - fields).clamp(0.0, MOST_OWED);
     }
 
     /// Shapes go to a buffer from now on: whether they are left out.
@@ -236,7 +239,9 @@ mod tests {
 
     #[test]
     fn a_computer_that_keeps_up_draws_every_picture() {
-        assert!(!play(&mut chosen(), 30, 0.9, true).contains(&true));
+        assert!(!play(&mut chosen(), 30, 0.8, true).contains(&true));
+        // Just fast enough is too slow with an app and its sound around it.
+        assert!(play(&mut chosen(), 30, 0.95, true).contains(&true));
     }
 
     #[test]

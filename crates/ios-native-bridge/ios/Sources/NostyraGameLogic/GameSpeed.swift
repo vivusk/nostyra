@@ -65,16 +65,19 @@ public final class GameFrameClock {
         remainingInBatch = 1
     }
 
-    public func waitNanos(started: UInt64, now: UInt64, frameInterval: UInt64) -> UInt64 {
+    /// `soundNanos`: how much sound is kept ready while it plays. A stall eats it up, so that much
+    /// time is won back; without that the sound would break off at every heavy frame from then on.
+    public func waitNanos(started: UInt64, now: UInt64, frameInterval: UInt64, soundNanos: UInt64 = 0) -> UInt64 {
         if frameInterval == 0 {
             reset()
             return 0
         }
         // Bound catch-up after a stall, a pause, or a speed change.
-        let maxCatchup = max(frameInterval * 3, 24_000_000)
-        if frameInterval != interval || started > deadline && (started - deadline) > maxCatchup {
+        let maxCatchup = max(frameInterval * 3, 24_000_000, soundNanos)
+        let changed = frameInterval != interval
+        if changed || started > deadline && (started - deadline) > maxCatchup {
             interval = frameInterval
-            deadline = started
+            deadline = changed ? started : started - min(soundNanos, started)
             // A few frames per sleep avoid sub-millisecond timer waits at high speed.
             batchSize = (8_000_000 + interval - 1) / interval
             remainingInBatch = batchSize

@@ -72,4 +72,46 @@ final class GameSpeedTests: XCTestCase {
         XCTAssertEqual(wait, interval - 5_000_000)
         XCTAssertEqual(clock.waitNanos(started: 120_000_000, now: 121_000_000, frameInterval: 0), 0)
     }
+
+    /// How many milliseconds of sound are left before each frame brings its own.
+    private func soundLeft(frames: Int, stalls: [Int: UInt64], soundNanos: UInt64) -> [UInt64] {
+        let ms: UInt64 = 1_000_000
+        let clock = GameFrameClock()
+        var now = 1_000 * ms, played = now, ready = 45 * ms
+        return (0..<frames).map { frame in
+            let started = now
+            now += (stalls[frame] ?? 5) * ms
+            ready -= min(ready, now - played)
+            played = now
+            let left = ready
+            ready += 20 * ms
+            now += clock.waitNanos(started: started, now: now, frameInterval: 20 * ms, soundNanos: soundNanos)
+            return left / ms
+        }
+    }
+
+    func testTheSoundCushionFillsUpAgainAfterAStall() {
+        let stalls: [Int: UInt64] = [50: 250]
+        let left = soundLeft(frames: 300, stalls: stalls, soundNanos: 45_000_000)
+        XCTAssertEqual(left[50], 0)
+        XCTAssertTrue(left.dropFirst(70).allSatisfy { $0 >= 40 })
+        // What the clock did before: next to nothing was left for the whole game.
+        let before = soundLeft(frames: 300, stalls: stalls, soundNanos: 0)
+        XCTAssertTrue(before.dropFirst(70).allSatisfy { $0 < 25 })
+    }
+
+    func testALongStallIsNotPlayedBackInARush() {
+        let ms: UInt64 = 1_000_000
+        let clock = GameFrameClock()
+        _ = clock.waitNanos(started: 1_000 * ms, now: 1_000 * ms, frameInterval: 20 * ms, soundNanos: 45 * ms)
+        // Two seconds late: only the sound that is missing is won back.
+        var now = 3_000 * ms, rushed = 0
+        while true {
+            let wait = clock.waitNanos(started: now, now: now + 5 * ms, frameInterval: 20 * ms, soundNanos: 45 * ms)
+            now += 5 * ms + wait
+            if wait > 0 { break }
+            rushed += 1
+        }
+        XCTAssertTrue((1...4).contains(rushed), "\(rushed)")
+    }
 }

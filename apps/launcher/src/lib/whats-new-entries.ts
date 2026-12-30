@@ -248,7 +248,7 @@ export const RELEASE_NEWS: ReleaseNews = {
       only: ["android", "ios"],
       details: [
         "The stick now also reacts when your thumb comes down beside its middle and stays there.",
-        { text: "A slow start of a game no longer causes short gaps in the sound for the rest of it.", only: ["android"] },
+        { text: "A slow start of a game no longer causes short gaps in the sound for the rest of it.", only: ["android", "ios"] },
       ],
     },
     {

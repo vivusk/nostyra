@@ -5,6 +5,10 @@ import Foundation
 /// Low-latency stereo audio output backed by `AVAudioEngine` + `AVAudioSourceNode`.
 /// Uses `.ambient` session category so the hardware silent switch mutes gameplay.
 final class GameAudioOutput {
+    /// Sound that is ready before any of it plays.
+    static let cushionMilliseconds = 45.0
+    static let cushionNanos = UInt64(cushionMilliseconds * 1_000_000)
+
     private var engine = AVAudioEngine()
     private let stateLock = NSLock()
     private var ringBuffer: GameAudioRingBuffer?
@@ -59,7 +63,7 @@ final class GameAudioOutput {
             ringBuffer = nil
             return
         }
-        let ring = GameAudioRingBuffer(sampleRate: sampleRate, prefillMilliseconds: 45)
+        let ring = GameAudioRingBuffer(sampleRate: sampleRate, prefillMilliseconds: Self.cushionMilliseconds)
         ringBuffer = ring
         let node = AVAudioSourceNode(format: format) { _, _, frameCount, audioBufferList -> OSStatus in
             let list = UnsafeMutableAudioBufferListPointer(audioBufferList)

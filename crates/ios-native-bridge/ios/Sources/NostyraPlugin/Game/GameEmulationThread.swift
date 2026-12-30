@@ -594,7 +594,12 @@ final class GameEmulationThread {
             }
             let intervalNanos = rate.frameIntervalNanos(fps: fps)
             let nowNanos = ticksToNanos(mach_absolute_time())
-            let waitNanos = frameClock.waitNanos(started: frameStartNanos, now: nowNanos, frameInterval: intervalNanos)
+            let waitNanos = frameClock.waitNanos(
+                started: frameStartNanos,
+                now: nowNanos,
+                frameInterval: intervalNanos,
+                soundNanos: normalAudio && audioPlaying ? GameAudioOutput.cushionNanos : 0
+            )
             if waitNanos > 0 {
                 let targetTicks = mach_absolute_time() &+ nanosToTicks(waitNanos)
                 mach_wait_until(targetTicks)

@@ -47,6 +47,15 @@ impl VideoSink for Output {
         self.width = frame.width;
         self.height = frame.height;
         self.pixels.clear();
+        // Most of our own cores hand over what the screen wants already.
+        if frame.format == PixelFormat::Xrgb8888 {
+            let opaque = |&pixel| (u32::from_ne_bytes(pixel) | 0xff00_0000) as i32;
+            for y in 0..frame.height {
+                let (row, _) = frame.row(y).as_chunks();
+                self.pixels.extend(row.iter().map(opaque));
+            }
+            return;
+        }
         for y in 0..frame.height {
             for pixel in frame.row(y).chunks_exact(frame.format.bytes_per_pixel()) {
                 let (r, g, b) = match frame.format {
@@ -66,10 +75,7 @@ impl VideoSink for Output {
                             (p & 31) as u32 * 255 / 31,
                         )
                     }
-                    PixelFormat::Xrgb8888 => {
-                        let p = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
-                        ((p >> 16) & 255, (p >> 8) & 255, p & 255)
-                    }
+                    PixelFormat::Xrgb8888 => (pixel[2] as u32, pixel[1] as u32, pixel[0] as u32),
                     PixelFormat::Rgba8888 => (pixel[0] as u32, pixel[1] as u32, pixel[2] as u32),
                 };
                 self.pixels.push((0xff000000 | r << 16 | g << 8 | b) as i32);
