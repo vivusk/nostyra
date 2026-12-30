@@ -10,9 +10,9 @@ use super::names::{AT, VALUE};
 use super::vectors::{Home, Vectors, QUOTIENTS, V0, V1, V3};
 use crate::jit::machine::asm::Asm;
 use crate::jit::machine::{Base, Code, UnitStubs, SPARE_AT};
-use crate::jit::plan::{End, Landing, Plan, Source, Step};
 use crate::jit::units::{self, Exit, Programs};
 use crate::vu::pair::{what, Word};
+use crate::vu::plan::{End, Landing, Plan, Source, Step};
 use crate::vu::run::LONGEST_RUN;
 use crate::vu::{status, Registers, Vu};
 

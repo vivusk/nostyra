@@ -300,7 +300,7 @@ impl Console {
 
     pub fn run_vu0(&mut self, pc: u32) {
         let cycles = match self.way {
-            Way::Interpreter => self.vu0.run(pc, &mut |_, _| {}),
+            Way::Interpreter => self.vu0.run_planned(pc, &mut |_, _| {}),
             Way::Translated => self.run_unit_translated(0, pc),
         };
         self.counts.vu0_cycles += u64::from(cycles);
@@ -314,7 +314,7 @@ impl Console {
         let cycles = match self.way {
             Way::Interpreter => {
                 let (gs, path) = (&mut self.gs, &mut self.first_path);
-                self.vu1.run(pc, &mut |vu, (at, _)| {
+                self.vu1.run_planned(pc, &mut |vu, (at, _)| {
                     send(gs, path, &vu.data, at);
                 })
             }

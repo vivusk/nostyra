@@ -18,7 +18,21 @@ impl Console {
             if Op(code).is_plain() {
                 self.cpu.slice -= 1;
                 self.cpu.pc = pc.wrapping_add(4);
-                self.execute(code);
+                self.execute_here(code);
+                continue;
+            }
+            // The vector and the floating-point unit, apart from their branches.
+            let op = Op(code);
+            if op.kind() == 18 && op.rs() != 8 {
+                self.cpu.slice -= cycles(code) as i32;
+                self.cpu.pc = pc.wrapping_add(4);
+                self.vector_unit(op);
+                continue;
+            }
+            if op.kind() == 17 && op.rs() != 8 {
+                self.cpu.slice -= cycles(code) as i32;
+                self.cpu.pc = pc.wrapping_add(4);
+                self.floating(op);
                 continue;
             }
             if branches(code) {
@@ -100,6 +114,11 @@ impl Console {
 
     /// Runs an instruction that is no branch. `pc` is already behind it.
     pub fn execute(&mut self, code: u32) {
+        self.execute_here(code);
+    }
+
+    #[inline(always)]
+    fn execute_here(&mut self, code: u32) {
         let op = Op(code);
         let (rs, rt) = (op.rs(), op.rt());
         let at = self.cpu.r32(rs).wrapping_add(op.simm());

@@ -10,9 +10,9 @@ use super::names::{AT, VALUE};
 use super::unit::{UnitTranslator, NUMBER, SPARE};
 use super::vectors::{QUOTIENTS, V0, V1, V2};
 use crate::float;
-use crate::jit::plan::Step;
 use crate::jit::units;
 use crate::vu::pair::{what, Word, GROUP};
+use crate::vu::plan::Step;
 use crate::vu::{status, Registers};
 
 const SIGN: u32 = 0x8000_0000;

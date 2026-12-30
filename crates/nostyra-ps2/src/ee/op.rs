@@ -73,6 +73,7 @@ pub const fn ends_block(code: u32) -> bool {
 
 /// Whether a branch begins a block of its own that is always interpreted: it looks at
 /// another unit, or its delay slot (`slot`) holds something that cannot be there.
+#[inline(always)]
 pub const fn stands_alone(code: u32, slot: u32) -> bool {
     let op = Op(code);
     branches(code) && (matches!(op.kind(), 16 | 18) || !Op(slot).is_plain() && ends_block(slot))
@@ -90,6 +91,7 @@ pub const fn cycles(code: u32) -> u32 {
     cost(code)
 }
 
+#[inline(always)]
 const fn cost(code: u32) -> u32 {
     let op = Op(code);
     match op.kind() {

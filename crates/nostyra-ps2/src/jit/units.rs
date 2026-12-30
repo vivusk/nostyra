@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 
 use super::machine::PATIENCE;
-use super::plan::Key;
 use super::unit_code::UnitCode;
 use super::Work;
+use crate::vu::plan::Key;
 use crate::vu::Vu;
 
 /// Words of the state that a running program keeps outside of the machine's registers.
@@ -35,7 +35,7 @@ pub const MACS: usize = 12;
 pub const CLIPS: usize = 18;
 /// Flags that this block calculated, by the pair.
 pub const OWN_MACS: usize = 24;
-pub const OWN_CLIPS: usize = OWN_MACS + super::plan::LONGEST;
+pub const OWN_CLIPS: usize = OWN_MACS + crate::vu::plan::LONGEST;
 
 /// Why a program came back: it is over; it wants the block behind an exit; or the one at
 /// the address in `PLACE`, in the state with the number in the upper half.

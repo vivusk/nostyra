@@ -19,8 +19,6 @@ mod machine;
 #[cfg(all(translates, not(target_arch = "wasm32")))]
 mod memory;
 #[cfg(translates)]
-mod plan;
-#[cfg(translates)]
 mod translate;
 #[cfg(translates)]
 #[cfg_attr(target_arch = "wasm32", path = "wasm/unit_code.rs")]
@@ -223,6 +221,6 @@ impl Console {
             self.jit.units = units;
             return cycles;
         }
-        vu.run(pc, &mut |vu, (at, _)| kick(vu, at))
+        vu.run_planned(pc, &mut |vu, (at, _)| kick(vu, at))
     }
 }

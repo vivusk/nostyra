@@ -356,7 +356,7 @@ impl Vu {
     }
 
     /// Whether and where a branch goes. It writes its link itself.
-    fn branch(&mut self, op: Word, pc: u32, (written, old): (u16, u32)) -> Option<u32> {
+    pub(super) fn branch(&mut self, op: Word, pc: u32, (written, old): (u16, u32)) -> Option<u32> {
         let value = |number: usize| {
             let bits = if written >> number & 1 != 0 {
                 old
@@ -387,7 +387,7 @@ impl Vu {
         taken.then_some(goal)
     }
 
-    fn look_at_flags(&self, op: Word) -> u32 {
+    pub(super) fn look_at_flags(&self, op: Word) -> u32 {
         let reg = &self.reg;
         let (clip, wanted) = (reg.clip, op.0 & 0xFF_FFFF);
         let mask = reg.vi[op.is()];

@@ -14,6 +14,7 @@
 //! calculated with twice the precision and then cut.
 
 pub mod four;
+mod single;
 
 /// The largest number, without its sign.
 pub const LARGEST: u32 = 0x7F7F_FFFF;

@@ -2,7 +2,7 @@
 //! all four before the next one, and nothing branches: so compilers make one instruction
 //! out of four. The results are the ones of the functions for single numbers.
 
-use super::{EXPONENT, LARGEST, MORE, SIGN};
+use super::{single, EXPONENT, LARGEST, MORE, SIGN};
 
 pub type Four = [u32; 4];
 type Wide = [f64; 4];
@@ -14,7 +14,7 @@ pub fn each<T>(f: impl Fn(usize) -> T) -> [T; 4] {
 
 /// All bits or none.
 #[inline(always)]
-fn all_if(condition: bool) -> u32 {
+pub(super) fn all_if(condition: bool) -> u32 {
     u32::from(condition).wrapping_neg()
 }
 
@@ -52,6 +52,21 @@ fn cut(bits: &[u64; 4]) -> Four {
 
 #[inline(always)]
 pub fn add(a: &Four, b: &Four) -> Four {
+    add_known::<false, false>(a, b)
+}
+
+/// The same where operands are known to be numbers in range, see `single`.
+#[inline(always)]
+pub fn add_known<const CLEAN_A: bool, const CLEAN_B: bool>(a: &Four, b: &Four) -> Four {
+    if cfg!(fused) {
+        single::add::<CLEAN_A, CLEAN_B>(a, b)
+    } else {
+        add_wide(a, b)
+    }
+}
+
+#[inline(always)]
+pub(super) fn add_wide(a: &Four, b: &Four) -> Four {
     let (a, b) = (wide(a), wide(b));
     let sum = each(|i| a[i] + b[i]);
     // See `super::add`.
@@ -64,14 +79,61 @@ pub fn add(a: &Four, b: &Four) -> Four {
 
 #[inline(always)]
 pub fn subtract(a: &Four, b: &Four) -> Four {
-    add(a, &each(|i| b[i] ^ SIGN))
+    subtract_known::<false, false>(a, b)
+}
+
+#[inline(always)]
+pub fn subtract_known<const CLEAN_A: bool, const CLEAN_B: bool>(a: &Four, b: &Four) -> Four {
+    add_known::<CLEAN_A, CLEAN_B>(a, &each(|i| b[i] ^ SIGN))
 }
 
 #[inline(always)]
 pub fn multiply(a: &Four, b: &Four) -> Four {
+    multiply_known::<false>(a, b)
+}
+
+#[inline(always)]
+pub fn multiply_known<const CLEAN: bool>(a: &Four, b: &Four) -> Four {
+    if cfg!(fused) {
+        single::multiply::<CLEAN>(a, b).unwrap_or_else(|| multiply_tiny(a, b))
+    } else {
+        multiply_wide(a, b)
+    }
+}
+
+/// Hardly ever needed: not to be copied to every place that multiplies.
+#[cold]
+#[inline(never)]
+fn multiply_tiny(a: &Four, b: &Four) -> Four {
+    multiply_wide(a, b)
+}
+
+#[inline(always)]
+pub(super) fn multiply_wide(a: &Four, b: &Four) -> Four {
     let (a, b) = (wide(a), wide(b));
     let product = each(|i| a[i] * b[i]);
     cut(&each(|i| product[i].to_bits()))
+}
+
+/// See `super::to_integer`. A power of two changes no digit of a number, and what gets too
+/// large by it is held to the range all the same.
+#[inline(always)]
+pub fn to_integers(bits: &Four, shift: u32) -> Four {
+    let bits = single::held(bits);
+    let factor = (1u32 << shift) as f32;
+    let value = each(|i| f32::from_bits(bits[i]) * factor);
+    each(|i| value[i] as i32 as u32)
+}
+
+/// See `super::from_integer`. The digits that a number has no room for go first.
+#[inline(always)]
+pub fn from_integers(values: &Four, shift: u32) -> Four {
+    let factor = 1.0 / (1u32 << shift) as f32;
+    let size = each(|i| (values[i] as i32).unsigned_abs());
+    let digits = each(|i| u32::MAX >> size[i].leading_zeros().min(31));
+    let kept = each(|i| size[i] & !(digits[i] >> 24));
+    let value = each(|i| kept[i] as f32 * factor);
+    each(|i| value[i].to_bits() | values[i] & SIGN)
 }
 
 /// The keys by which numbers compare, see `super::order`.

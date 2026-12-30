@@ -118,6 +118,21 @@ pub fn block_table(format: u32) -> &'static [[u16; 32]; 16] {
     })
 }
 
+/// Where the colours of a texture lie behind their base: word times 32 plus first bit. The
+/// second and the third eight of every 32 are swapped.
+pub fn colour_table(format: u32) -> &'static [u32; 256] {
+    use std::sync::OnceLock;
+    static TABLES: [OnceLock<[u32; 256]>; 16] = [const { OnceLock::new() }; 16];
+    TABLES[format as usize & 15].get_or_init(|| {
+        std::array::from_fn(|i| {
+            let i = i as u32;
+            let (x, y) = (i & 7 | i >> 1 & 8, i >> 4 & 14 | i >> 3 & 1);
+            let (word, shift) = address(format, 0, 1, x, y);
+            word as u32 * 32 + shift
+        })
+    })
+}
+
 /// The number of the block of a pixel, see `address`.
 pub const fn block_of(format: u32, base: u32, width: u32, x: u32, y: u32) -> u32 {
     let (page_x, page_y) = page_shape(format);

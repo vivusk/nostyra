@@ -40,18 +40,19 @@ pub enum Second {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Upper {
     pub kind: Kind,
-    second: Second,
-    s: u8,
-    t: u8,
+    pub second: Second,
+    pub s: u8,
+    pub t: u8,
     /// Bits behind the point of an integer.
-    shift: u8,
+    pub shift: u8,
     /// The accumulator gets the result instead of a register.
     pub accumulator: bool,
 }
 
 impl Upper {
-    pub fn new(op: Word) -> Self {
-        let number = op.number();
+    /// What the number of an instruction says about it.
+    pub const fn of(number: u32) -> Self {
+        let one = number & 3;
         Self {
             kind: match number {
                 0..=3 | 32 | 34 | 40 | 64..=67 | 96 | 98 | 104 => Kind::Add,
@@ -70,15 +71,23 @@ impl Upper {
                 _ => Kind::Nothing,
             },
             second: match number {
-                0..=27 | 64..=79 | 88..=91 => Second::Field(op.one() as u8),
+                0..=27 | 64..=79 | 88..=91 => Second::Field(one as u8),
                 28 | 32 | 33 | 36 | 37 | 92 | 96 | 97 | 100 | 101 => Second::Quotient,
                 29..=31 | 34 | 35 | 38 | 39 | 94 | 98 | 99 | 102 | 103 => Second::Number,
                 _ => Second::Whole,
             },
+            s: 0,
+            t: 0,
+            shift: [0, 4, 12, 15][one as usize],
+            accumulator: number >= 64 && !matches!(number, 80..=87 | 93),
+        }
+    }
+
+    pub fn new(op: Word) -> Self {
+        Self {
             s: op.fs() as u8,
             t: op.ft() as u8,
-            shift: [0, 4, 12, 15][op.one()],
-            accumulator: number >= 64 && !matches!(number, 80..=87 | 93),
+            ..Self::of(op.number())
         }
     }
 }
@@ -132,8 +141,8 @@ impl Registers {
             Kind::Smaller => four::smaller(s, &second),
             Kind::Outer => outer(s, t),
             Kind::SubtractOuter => four::subtract(&self.acc, &outer(s, t)),
-            Kind::FromInteger => each(|i| float::from_integer(s[i], shift)),
-            Kind::ToInteger => each(|i| float::to_integer(s[i], shift)),
+            Kind::FromInteger => four::from_integers(s, shift),
+            Kind::ToInteger => four::to_integers(s, shift),
             Kind::Size => each(|i| s[i] & !SIGN),
         })
     }

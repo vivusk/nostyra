@@ -4,10 +4,10 @@
 use super::calls;
 use super::machine::{self, UnitStubs, LARGEST_BLOCK};
 use super::memory::{CodeMemory, UNIT};
-use super::plan::Plan;
 use super::translate::{UnitTranslator, Way};
 use super::units::{Exit, Programs, STATE};
 use super::Work;
+use crate::vu::plan::Plan;
 use crate::vu::Vu;
 
 /// Room for translated programs, in units.

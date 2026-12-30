@@ -1,7 +1,9 @@
 //! The units that unpack data for the vector units.
 
 use crate::console::Console;
+use crate::float::four::each;
 use crate::hardware::{irq, FIRST_VIF, SECOND_VIF};
+use crate::vu::Vu;
 
 /// Registers and state of one of the two units.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -142,6 +144,23 @@ impl Vif {
         self.stat ^= STAT_DOUBLE;
     }
 
+    /// What `mix` does with a mask and without a mode.
+    fn masks(&self) -> Masks {
+        each(|line| {
+            let choice = each(|i| self.mask >> (line * 8 + i * 2) & 3);
+            let all_if = |is: bool| if is { u32::MAX } else { 0 };
+            [
+                each(|i| all_if(choice[i] == 0)),
+                each(|i| match choice[i] {
+                    1 => self.row[i],
+                    2 => self.column[line],
+                    _ => 0,
+                }),
+                each(|i| all_if(choice[i] == 3)),
+            ]
+        })
+    }
+
     /// The words of a vector: those that a mask replaces come from the registers.
     fn mix(&mut self, unpack: &Unpack, from: [u32; 4], old: [u32; 4]) -> [u32; 4] {
         let mut out = from;
@@ -179,17 +198,10 @@ const fn packed_bytes(kind: u32) -> u32 {
     }
 }
 
-fn unpacked(kind: u32, signed: bool, bytes: &[u8]) -> [u32; 4] {
-    if kind == 15 {
-        let all = u32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
-        return [
-            (all & 31) << 3,
-            (all >> 5 & 31) << 3,
-            (all >> 10 & 31) << 3,
-            (all >> 15) << 7,
-        ];
-    }
-    let part = |i: usize| match kind & 3 {
+/// One word of a packed vector.
+#[inline(always)]
+fn part(kind: u32, signed: bool, bytes: &[u8], i: usize) -> u32 {
+    match kind & 3 {
         0 => {
             let b = &bytes[i * 4..];
             u32::from_le_bytes([b[0], b[1], b[2], b[3]])
@@ -204,13 +216,85 @@ fn unpacked(kind: u32, signed: bool, bytes: &[u8]) -> [u32; 4] {
         }
         _ if signed => bytes[i] as i8 as u32,
         _ => bytes[i].into(),
-    };
+    }
+}
+
+#[inline(always)]
+fn unpacked(kind: u32, signed: bool, bytes: &[u8]) -> [u32; 4] {
+    if kind == 15 {
+        let all = u32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+        return [
+            (all & 31) << 3,
+            (all >> 5 & 31) << 3,
+            (all >> 10 & 31) << 3,
+            (all >> 15) << 7,
+        ];
+    }
+    let part = |i: usize| part(kind, signed, bytes, i);
     match kind >> 2 {
         0 => [part(0); 4],
         // The words that are not there are what the unit has at hand.
         1 => [part(0), part(1), part(0), part(1)],
         2 => [part(0), part(1), part(2), 0],
-        _ => std::array::from_fn(part),
+        _ => each(part),
+    }
+}
+
+/// For each line of a cycle: the bits to take from the data, the bits that a register
+/// gives, and those that stay.
+type Masks = [[[u32; 4]; 3]; 4];
+
+impl Unpack {
+    /// Most data goes to its place as it is, or with fields that a mask replaces. Gives the
+    /// bytes it took of `data`: all that is there, or what was wanted. `cl` and `wl`: the
+    /// cycle, without filling.
+    fn plain(
+        &mut self,
+        vu: &mut Vu,
+        data: &[u8],
+        masks: Option<&Masks>,
+        cl: u32,
+        wl: u32,
+    ) -> usize {
+        macro_rules! each_kind {
+            ($($kind:literal)*) => {
+                match (self.kind, self.signed) {
+                    $(($kind, true) => self.plain_of::<$kind, true>(vu, data, masks, cl, wl),
+                    ($kind, _) => self.plain_of::<$kind, false>(vu, data, masks, cl, wl),)*
+                    _ => 0,
+                }
+            };
+        }
+        each_kind!(0 1 2 4 5 6 8 9 10 12 13 14 15)
+    }
+
+    fn plain_of<const KIND: u32, const SIGNED: bool>(
+        &mut self,
+        vu: &mut Vu,
+        data: &[u8],
+        masks: Option<&Masks>,
+        cl: u32,
+        wl: u32,
+    ) -> usize {
+        let bytes = packed_bytes(KIND) as usize;
+        let vectors = (data.len() / bytes).min(self.left as usize);
+        for data in data[..vectors * bytes].chunks_exact(bytes) {
+            let mut value = unpacked(KIND, SIGNED, data);
+            if let Some(masks) = masks {
+                let [taken, set, kept] = &masks[self.step.min(3) as usize];
+                let old = vu.load(self.address);
+                value = each(|i| value[i] & taken[i] | set[i] | old[i] & kept[i]);
+            }
+            vu.store(self.address, 15, value);
+            self.address += 1;
+            self.step += 1;
+            if self.step >= wl {
+                self.step = 0;
+                self.address += cl - wl;
+            }
+        }
+        self.left -= vectors as u32;
+        vectors * bytes
     }
 }
 
@@ -387,6 +471,10 @@ impl Console {
             cycle => cycle,
         };
         let mut used = 0;
+        if matches!(vif.mode & 3, 0 | 3) && wl <= cl {
+            let masks = unpack.masked.then(|| vif.masks());
+            used = unpack.plain(vu, &vif.waiting[vif.at..], masks.as_ref(), cl, wl);
+        }
         while unpack.left > 0 {
             let filling = wl > cl && unpack.step >= cl;
             let from = if filling {

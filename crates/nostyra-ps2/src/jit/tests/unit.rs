@@ -195,36 +195,47 @@ fn compare(units: &mut Units, seed: u64, pairs: &[[u32; 2]]) -> Option<String> {
     let mut a = unit(&mut random, pairs, bytes);
     let mut random = Random(seed);
     let mut b = unit(&mut random, pairs, bytes);
+    let mut c = unit(&mut Random(seed), pairs, bytes);
     units.contents = [None; 2];
     // The second time the blocks exist already.
     for start in [0, 0, 1] {
-        let (mut kicks_a, mut kicks_b) = (Vec::new(), Vec::new());
+        let (mut kicks_a, mut kicks_b, mut kicks_c) = (Vec::new(), Vec::new(), Vec::new());
         let cycles_a = a.run(start, &mut |_, (at, _)| kicks_a.push(at));
         let cycles_b = units.run(number, &mut b, start, &mut |_, at| kicks_b.push(at));
-        for i in 0..32 {
-            if a.reg.vf[i] != b.reg.vf[i] {
-                let (a, b) = (a.reg.vf[i], b.reg.vf[i]);
-                return Some(format!("vf{i}: {a:08X?} {b:08X?}"));
+        let cycles_c = c.run_planned(start, &mut |_, (at, _)| kicks_c.push(at));
+        for (b, cycles_b, kicks_b, way) in [
+            (&b, cycles_b, &kicks_b, "translated"),
+            (&c, cycles_c, &kicks_c, "planned"),
+        ] {
+            let same = (cycles_a, &kicks_a) == (cycles_b, kicks_b);
+            if let Some(what) = difference(&a, b)
+                .or((!same).then(|| format!("cycles {cycles_a} {cycles_b}, or kicks")))
+            {
+                return Some(format!("{way}: {what}"));
             }
-        }
-        if a.reg != b.reg {
-            let show = |vu: &Vu| {
-                let r = &vu.reg;
-                format!(
-                    "acc {:X?} vi {:X?} q {:X} p {:X} i {:X} r {:X} mac {:X} status {:X} clip {:X} pc {:X}",
-                    r.acc, r.vi, r.q, r.p, r.i, r.r, r.mac, r.status, r.clip, r.pc
-                )
-            };
-            return Some(format!("{}\n{}", show(&a), show(&b)));
-        }
-        if cycles_a != cycles_b {
-            return Some(format!("cycles {cycles_a} {cycles_b}"));
-        }
-        if a.data != b.data || kicks_a != kicks_b {
-            return Some("data or kicks".to_string());
         }
     }
     None
+}
+
+fn difference(a: &Vu, b: &Vu) -> Option<String> {
+    for i in 0..32 {
+        if a.reg.vf[i] != b.reg.vf[i] {
+            let (a, b) = (a.reg.vf[i], b.reg.vf[i]);
+            return Some(format!("vf{i}: {a:08X?} {b:08X?}"));
+        }
+    }
+    if a.reg != b.reg {
+        let show = |vu: &Vu| {
+            let r = &vu.reg;
+            format!(
+                    "acc {:X?} vi {:X?} q {:X} p {:X} i {:X} r {:X} mac {:X} status {:X} clip {:X} pc {:X}",
+                    r.acc, r.vi, r.q, r.p, r.i, r.r, r.mac, r.status, r.clip, r.pc
+                )
+        };
+        return Some(format!("{}\n{}", show(a), show(b)));
+    }
+    (a.data != b.data).then(|| "data".to_string())
 }
 
 #[test]

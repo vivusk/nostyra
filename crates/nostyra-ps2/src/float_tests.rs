@@ -122,6 +122,21 @@ fn integers_and_back() {
 }
 
 #[test]
+fn integers_and_back_four_at_once() {
+    let numbers: Vec<u32> = numbers().map(|(a, b)| a >> (b & 31)).collect();
+    for part in numbers.as_chunks::<4>().0 {
+        for part in [*part, part.map(|bits| bits.wrapping_neg())] {
+            for shift in [0, 4, 12, 15] {
+                let to = part.map(|bits| to_integer(bits, shift));
+                assert_eq!(four::to_integers(&part, shift), to, "{part:08X?}");
+                let from = part.map(|value| from_integer(value, shift));
+                assert_eq!(four::from_integers(&part, shift), from, "{part:08X?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn four_at_once_are_the_same() {
     type Both = (
         fn(&four::Four, &four::Four) -> four::Four,

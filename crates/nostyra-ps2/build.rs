@@ -11,6 +11,11 @@ fn main() {
     if matches!(&machine[..], "aarch64" | "x86_64" | "wasm32") && system != "ios" {
         println!("cargo::rustc-cfg=translates");
     }
+    // Whether the processor surely multiplies and adds in one step: see `float/single.rs`.
+    println!("cargo::rustc-check-cfg=cfg(fused)");
+    if machine == "aarch64" {
+        println!("cargo::rustc-cfg=fused");
+    }
     if machine == "wasm32" {
         println!("cargo::rustc-link-arg=--export-table");
         println!("cargo::rustc-link-arg=--growable-table");

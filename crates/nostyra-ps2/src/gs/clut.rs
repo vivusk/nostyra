@@ -1,6 +1,8 @@
 //! The chip's small memory for the colours of textures with few of them.
 
-use super::memory::{address, format_of, Pages, CT16, CT16S, CT32, T4, T4HH, T4HL, T8, T8H};
+use super::memory::{
+    address, colour_table, format_of, Pages, BLOCKS, CT16, CT16S, CT32, T4, T4HH, T4HL, T8, T8H,
+};
 use super::registers::bits;
 use super::Gs;
 
@@ -41,23 +43,23 @@ impl Gs {
             bits(self.reg.texclut, 6, 6) * 16,
             bits(self.reg.texclut, 12, 10),
         );
+        let table = colour_table(format);
         let place = |i: u32| {
             if in_rows {
-                address(CT16, base, row_width, row_x + i, row_y)
-            } else if count == 16 {
-                address(format, base, 1, i & 7, i >> 3)
-            } else {
-                // The second and the third eight of every 32 are swapped.
-                let (x, y) = (i & 7 | i >> 1 & 8, i >> 4 & 14 | i >> 3 & 1);
-                address(format, base, 1, x, y)
+                return address(CT16, base, row_width, row_x + i, row_y);
             }
+            let place = table[i as usize & 255];
+            let word = (base * 64 + place / 32) & (BLOCKS * 64 - 1);
+            (word as usize, place % 32)
         };
         let mut pages = Pages::default();
+        let mut seen = None;
         for i in 0..count {
             let block = place(i).0 as u32 / 64;
-            if self.is_stale(block) {
+            if seen != Some(block) && self.is_stale(block) {
                 pages.add(block / 32);
             }
+            seen = Some(block);
         }
         if !pages.is_empty() {
             self.refresh(&pages);

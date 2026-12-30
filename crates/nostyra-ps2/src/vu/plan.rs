@@ -1,5 +1,5 @@
-//! What a stretch of a vector unit's program does and when, worked out before it is
-//! translated: when each pair starts, which results show at that moment, which flags
+//! What a stretch of a vector unit's program does and when, worked out before it runs, for
+//! `vu::planned` and for translated code: when each pair starts, which results show at that moment, which flags
 //! anybody ever sees. `vu::run` finds the same out while it runs.
 
 use crate::vu::pair::{what, Pair};

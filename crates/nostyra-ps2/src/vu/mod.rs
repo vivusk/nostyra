@@ -14,6 +14,8 @@
 pub mod elementary;
 pub mod lower;
 pub mod pair;
+pub mod plan;
+pub mod planned;
 pub mod run;
 pub mod upper;
 
@@ -83,10 +85,11 @@ pub struct Vu {
     pub pairs_run: u64,
     /// The main processor was seen to look at the flags of the first unit.
     pub status_wanted: bool,
+    planned: planned::Programs,
 }
 
 kept!(Vu { reg, code, data, top, itop, status_wanted }
-    but pairs, looks_at_mac, looks_at_status, looks_known, pairs_run);
+    but pairs, looks_at_mac, looks_at_status, looks_known, pairs_run, planned);
 
 impl std::ops::Deref for Vu {
     type Target = Registers;
@@ -130,6 +133,7 @@ impl Vu {
             looks_known: false,
             pairs_run: 0,
             status_wanted: false,
+            planned: planned::Programs::default(),
         }
     }
 
@@ -147,6 +151,7 @@ impl Vu {
         }
     }
 
+    #[inline(always)]
     pub fn load(&self, at: u32) -> Vector {
         let at = (at as usize * 16) & (self.data.len() - 1);
         let mut bytes = [0; 16];
@@ -156,6 +161,7 @@ impl Vu {
     }
 
     /// Stores the fields in `fields`, x being the highest of the four bits.
+    #[inline(always)]
     pub fn store(&mut self, at: u32, fields: u32, value: Vector) {
         let mut all = value;
         if fields != 15 {
@@ -163,9 +169,10 @@ impl Vu {
             upper::put(&mut all, fields, &value);
         }
         let at = (at as usize * 16) & (self.data.len() - 1);
-        let words = all.iter().rev();
-        let all = words.fold(0, |all, word| all << 32 | u128::from(*word));
-        self.data[at..at + 16].copy_from_slice(&all.to_le_bytes());
+        let words = self.data[at..at + 16].as_chunks_mut::<4>().0;
+        for (to, word) in words.iter_mut().zip(all) {
+            *to = word.to_le_bytes();
+        }
     }
 
     /// Writes program code. Gives whether anything changed.
@@ -224,6 +231,7 @@ impl Vu {
             return;
         }
         self.looks_known = true;
+        self.planned.content_changed();
         // The main processor may look at them as well.
         (self.looks_at_mac, self.looks_at_status) = (self.status_wanted, self.status_wanted);
         for pc in 0..self.pairs.len() as u32 {
