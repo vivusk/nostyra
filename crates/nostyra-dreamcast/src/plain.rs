@@ -10,8 +10,8 @@ use crate::op::{kind as k, Op};
 
 /// Where plain memory is, whatever the upper bits say about caches: address bits 26 to 28.
 /// (It also covers a few addresses above 0xE0000000 where nothing is and nobody looks.)
-const PLACE: u32 = 0x1C00_0000;
-const MAIN: u32 = 0x0C00_0000;
+pub const PLACE: u32 = 0x1C00_0000;
+pub const MAIN: u32 = 0x0C00_0000;
 
 /// Whether an address is in main memory, for a program that reaches it with loads and stores.
 pub fn is_main(address: u32) -> bool {
@@ -112,7 +112,10 @@ pub fn run<const QUICK: bool>(
                 }
                 memory.ram[place..place + SIZE].copy_from_slice(&value.to_le_bytes());
                 if !QUICK && memory.marks[place / PIECE] != 0 {
-                    bus.now = now(memory);
+                    // The first half of a pair may have taken away what tells the time.
+                    if after == After::Nothing {
+                        bus.now = now(memory);
+                    }
                     if memory.forget(place, SIZE) {
                         after = after.max(After::NewCode);
                     }
@@ -127,7 +130,9 @@ pub fn run<const QUICK: bool>(
                     after = after.max(After::Look);
                 }
             } else {
-                bus.now = now(memory);
+                if after == After::Nothing {
+                    bus.now = now(memory);
+                }
                 store_elsewhere(cpu, memory.again(), bus, address, SIZE as u32, value.into());
                 if bus.wants_attention() {
                     after = After::Look;

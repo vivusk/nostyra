@@ -184,3 +184,28 @@ fn long_programs_need_no_stack() {
     let small = std::thread::Builder::new().stack_size(1 << 20);
     small.spawn(run).unwrap().join().unwrap();
 }
+
+/// A pair of numbers that is stored over the program itself takes the time that it takes
+/// anywhere else.
+#[test]
+fn a_pair_over_the_program_takes_its_time_once() {
+    let mut trial = Trial::new();
+    let mut time = |goal: u32| {
+        // FMOV DR2,@R1, then NOP up to SLEEP. The numbers are two NOP each.
+        let mut parts = trial.memory.parts();
+        let mut program = [NOP; 64];
+        (program[0], program[63]) = (0xF12A, SLEEP);
+        parts.write(0x1_0000, program.map(u16::to_le_bytes).as_flattened());
+        parts.forget_everything();
+        let mut cpu = Cpu::new();
+        cpu.fpscr |= fpscr::PAIRS;
+        (cpu.pc, cpu.r[1]) = (RAM_AT + 0x1_0000, RAM_AT + goal);
+        (cpu.f[2], cpu.f[3]) = (0x0009_0009, 0x0009_0009);
+        trial.bus.next_event = u64::MAX;
+        let mut clock = 0;
+        run(&mut cpu, trial.memory.parts(), &mut trial.bus, &mut clock);
+        assert!(cpu.sleeps);
+        clock
+    };
+    assert_eq!(time(0x1_0020), time(0x2_0000));
+}
