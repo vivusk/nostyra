@@ -10,6 +10,7 @@ pub type Loaded = [(u8, u16); 2];
 const NOTHING: Loaded = [(0, 0); 2];
 
 impl Core {
+    #[inline(always)]
     pub fn beside(&mut self, bus: &mut Bus, code: u16) -> Loaded {
         let n = (code & 3) as usize;
         match code >> 4 {
@@ -65,10 +66,11 @@ impl Core {
         }
     }
 
+    #[inline(always)]
     pub fn finish(&mut self, loaded: Loaded) {
         for (register, value) in loaded {
             if register != 0 {
-                self.write_register(register as usize, value);
+                self.put_register(register as usize, value);
             }
         }
     }

@@ -1,6 +1,6 @@
 //! What a run amounts to, in a few numbers: `fingerprint <file> <fields> [presses]`. Two
 //! versions of the core that should play a game alike give the same ones. Presses are those
-//! of `play`. Speed comes last: the machine alone, in milliseconds a field.
+//! of `play`. `LOAD=file` goes on from a state that `controls` kept. Speed comes last: the machine alone, in milliseconds a field.
 
 use std::path::Path;
 use std::time::Instant;
@@ -42,6 +42,14 @@ fn main() -> Result<(), String> {
     }
     let mut gpu = Gpu::new(1)?;
     console.gx.recorder.answers = gpu.answers();
+    if let Ok(path) = std::env::var("LOAD") {
+        let state = std::fs::read(path).map_err(|e| e.to_string())?;
+        if !console.load_state(&state) {
+            return Err("not a state of this game".into());
+        }
+        console.gx.take_scene();
+        gpu.restore(state.get(console.state_size() + 4..).unwrap_or_default());
+    }
     let (mut sound, mut heard, mut seen, mut states) = (Vec::new(), 0u64, 0u64, 0u64);
     let mut times = Vec::new();
     for field in 1..=fields {

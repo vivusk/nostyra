@@ -18,26 +18,19 @@ pub fn is_long(code: u16) -> bool {
 }
 
 impl Core {
+    /// `execute`, the quickest way there is.
+    #[inline(always)]
+    pub(super) fn do_code(&mut self, bus: &mut Bus, code: u16) -> i64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.execute_known(bus, code);
+        #[cfg(target_arch = "wasm32")]
+        self.execute(bus, code)
+    }
+
     /// Does an instruction whose first word is fetched. Gives the cycles beyond the first.
     pub fn execute(&mut self, bus: &mut Bus, code: u16) -> i64 {
         match code >> 12 {
-            0 => return self.control(bus, code),
-            1 => return self.constants_and_moves(bus, code),
-            2 => {
-                let at = self.page << 8 | code & 0xFF;
-                if code & 0x0800 == 0 {
-                    let value = self.read(bus, at);
-                    self.write_register(0x18 + (code >> 8 & 7) as usize, value);
-                } else {
-                    let from = if code & 0x0400 != 0 {
-                        0x1C + (code >> 8 & 3) as usize
-                    } else {
-                        0x10 + (code >> 8 & 1) as usize
-                    };
-                    let value = self.read_register(from);
-                    self.write(bus, at, value);
-                }
-            }
+            0..=2 => return self.control_or_move(bus, code),
             3 => {
                 let loaded = self.beside(bus, code & 0x7F);
                 self.logic(code);
@@ -52,6 +45,30 @@ impl Core {
         0
     }
 
+    /// Codes that begin with 0 to 2.
+    #[inline(always)]
+    pub(super) fn control_or_move(&mut self, bus: &mut Bus, code: u16) -> i64 {
+        match code >> 12 {
+            0 => return self.control(bus, code),
+            1 => return self.constants_and_moves(bus, code),
+            _ => {}
+        }
+        let at = self.page << 8 | code & 0xFF;
+        if code & 0x0800 == 0 {
+            let value = self.read(bus, at);
+            self.put_register(0x18 + (code >> 8 & 7) as usize, value);
+        } else {
+            let from = if code & 0x0400 != 0 {
+                0x1C + (code >> 8 & 3) as usize
+            } else {
+                0x10 + (code >> 8 & 1) as usize
+            };
+            let value = self.get_register(from);
+            self.write(bus, at, value);
+        }
+        0
+    }
+
     fn call(&mut self, at: u16) {
         self.calls.push(self.pc);
         self.jump(at);
@@ -62,6 +79,7 @@ impl Core {
         self.fell_through = false;
     }
 
+    #[inline(always)]
     fn control(&mut self, bus: &mut Bus, code: u16) -> i64 {
         let register = (code & 31) as usize;
         let n = (code & 3) as usize;
@@ -110,13 +128,14 @@ impl Core {
                 }
             }
             0x0800..=0x0FFF => {
-                self.write_register(0x18 + (code >> 8 & 7) as usize, code as i8 as u16);
+                self.put_register(0x18 + (code >> 8 & 7) as usize, code as i8 as u16);
             }
             _ => bus.devices.note(code),
         }
         0
     }
 
+    #[inline(always)]
     fn with_constant(&mut self, bus: &mut Bus, code: u16) -> i64 {
         let d = (code >> 8 & 1) as usize;
         let holds = self.condition(code);
@@ -195,6 +214,7 @@ impl Core {
         0
     }
 
+    #[inline(always)]
     fn constants_and_moves(&mut self, bus: &mut Bus, code: u16) -> i64 {
         let register = (code & 31) as usize;
         match code >> 8 & 15 {
@@ -268,7 +288,7 @@ impl Core {
             return 0;
         }
         for _ in 0..count {
-            self.execute(bus, code);
+            self.do_code(bus, code);
         }
         self.instructions += u64::from(count);
         i64::from(count)

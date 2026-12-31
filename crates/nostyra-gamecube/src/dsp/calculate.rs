@@ -103,6 +103,7 @@ impl Core {
     }
 
     /// Codes that begin with 3.
+    #[inline(always)]
     pub fn logic(&mut self, code: u16) {
         let (d, s) = ((code >> 8 & 1) as usize, (code >> 9 & 1) as usize);
         let (mine, other) = (self.middle(d), self.middle(1 - d));
@@ -122,6 +123,7 @@ impl Core {
     }
 
     /// The second number of additions, subtractions and moves.
+    #[inline(always)]
     fn operand(&self, code: u16) -> i64 {
         let (d, s) = ((code >> 8 & 1) as usize, (code >> 9 & 1) as usize);
         match code >> 9 & 7 {
@@ -133,6 +135,7 @@ impl Core {
     }
 
     /// Codes that begin with 4 to 15.
+    #[inline(always)]
     pub fn calculate(&mut self, code: u16) {
         let d = (code >> 8 & 1) as usize;
         match code >> 12 {
@@ -175,6 +178,7 @@ impl Core {
     }
 
     /// Codes that begin with 9 to 13: a new product, and what becomes of the old one.
+    #[inline(always)]
     fn products(&mut self, code: u16, d: usize) {
         let (s, t) = ((code >> 12 & 1) as usize, (code >> 11 & 1) as usize);
         let kind = code >> 8 & 7;
@@ -203,6 +207,7 @@ impl Core {
         self.set_product(product);
     }
 
+    #[inline(always)]
     fn modes_and_tests(&mut self, code: u16) {
         match code >> 8 & 15 {
             1 => self.set(0, 0),
@@ -231,6 +236,7 @@ impl Core {
     }
 
     /// Codes that begin with 15.
+    #[inline(always)]
     fn sums_of_products(&mut self, code: u16, d: usize) {
         let value = self.ac[d];
         match code >> 9 & 7 {

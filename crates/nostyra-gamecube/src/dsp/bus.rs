@@ -107,6 +107,7 @@ fn sounds<'a>(ram: &'a mut [u8], aram: &'a mut [u8]) -> &'a mut [u8] {
 }
 
 impl Core {
+    #[inline(always)]
     pub fn read(&mut self, bus: &mut Bus, at: u16) -> u16 {
         match at {
             0..=0x0FFF => self.data[at as usize],
@@ -116,6 +117,7 @@ impl Core {
         }
     }
 
+    #[inline(always)]
     pub fn write(&mut self, bus: &mut Bus, at: u16, value: u16) {
         self.changes += 1;
         match at {

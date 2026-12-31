@@ -4,9 +4,15 @@ use crate::console::Console;
 use crate::float::store_single;
 
 /// Two to the power of a scale field, a signed six-bit number.
-fn scale(field: u32) -> f32 {
+pub fn scale(field: u32) -> f32 {
     let exponent = ((field & 0x3F) as i32) << 26 >> 26;
     f32::from_bits(((127 + exponent) as u32) << 23)
+}
+
+/// One divided by that, which is exact.
+pub fn inverse_scale(field: u32) -> f32 {
+    let exponent = ((field & 0x3F) as i32) << 26 >> 26;
+    f32::from_bits(((127 - exponent) as u32) << 23)
 }
 
 impl Console {
@@ -22,7 +28,7 @@ impl Console {
 
     pub fn load_quantized(&mut self, d: usize, at: u32, one: bool, gqr: usize) {
         let format = self.cpu.gqr[gqr] >> 16;
-        let (kind, scale) = (format & 7, 1.0 / scale(format >> 8));
+        let (kind, scale) = (format & 7, inverse_scale(format >> 8));
         let (first, bytes) = self.unquantize(at, kind, scale);
         let second = if one {
             1.0

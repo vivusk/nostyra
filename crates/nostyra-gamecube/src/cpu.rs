@@ -32,8 +32,9 @@ pub mod vector {
 #[repr(C, align(16))]
 #[derive(Clone)]
 pub struct Cpu {
-    pub ps: [[f64; 2]; 32],
+    /// First, where the interpreter reaches it with the shortest code.
     pub gpr: [u32; 32],
+    pub ps: [[f64; 2]; 32],
     /// One condition field per byte.
     pub cr: [u8; 8],
     /// XER's carry, and summary overflow and overflow.

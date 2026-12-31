@@ -6,6 +6,8 @@ pub(crate) mod bus;
 mod calculate;
 pub mod core;
 mod execute;
+#[cfg(not(target_arch = "wasm32"))]
+mod known;
 mod rom;
 #[cfg(test)]
 mod tests;

@@ -41,6 +41,8 @@ pub struct Gx {
     pub tev: [[f32; 4]; 8],
     pub recorder: Recorder,
     pub last_descriptors: u32,
+    /// Bytes of a vertex in each format, once they were asked for.
+    vertex_sizes: [Option<u16>; 8],
 }
 
 /// What the game hears of the marks that call it. This processor needs no time for a picture,
@@ -75,6 +77,7 @@ impl Default for Gx {
             tev: [[0.0; 4]; 8],
             recorder: Recorder::default(),
             last_descriptors: 0,
+            vertex_sizes: [None; 8],
         }
     }
 }
@@ -109,6 +112,7 @@ impl Gx {
     /// For the commands of a state that will be loaded.
     pub fn make_room(&mut self, commands: u32) {
         self.stream.resize(commands as usize, 0);
+        self.vertex_sizes = [None; 8];
     }
 
     pub fn sync_stream(&mut self, codec: &mut StateCodec<'_>) {
@@ -164,6 +168,13 @@ impl Gx {
         if at == ring::DISTANCE || at == 0x32 {
             self.distance = pair(hw, ring::DISTANCE);
         }
+    }
+
+    fn known_vertex_bytes(&mut self, format: usize) -> usize {
+        let known = self.vertex_sizes[format];
+        let bytes = known.unwrap_or_else(|| self.vertex_bytes(format) as u16);
+        self.vertex_sizes[format] = Some(bytes);
+        bytes.into()
     }
 
     /// Bytes of one vertex, from the descriptors.
@@ -325,6 +336,9 @@ impl Gx {
             0x08 => {
                 let value = word(2)?;
                 self.cp[data[1] as usize] = value;
+                if matches!(data[1], 0x50..=0x9F) {
+                    self.vertex_sizes = [None; 8];
+                }
                 self.load.registers += 1;
                 6
             }
@@ -363,7 +377,7 @@ impl Gx {
             }
             0x80..=0xBF => {
                 let count = half(1)? as usize;
-                let bytes = 3 + count * self.vertex_bytes(code as usize & 7);
+                let bytes = 3 + count * self.known_vertex_bytes(code as usize & 7);
                 let vertices = data.get(3..bytes)?;
                 let kind = code >> 3 & 7;
                 self.count_draw(kind, count as u64, bytes - 3);
@@ -513,3 +527,28 @@ impl Console {
 #[cfg(test)]
 #[path = "gx_marks_tests.rs"]
 mod marks_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_format_has_new_sizes() {
+        let mut gx = Gx::default();
+        let set = |gx: &mut Gx, register: u8, value: u32| {
+            let mut data = vec![0x08, register];
+            data.extend(value.to_be_bytes());
+            assert_eq!(gx.command(&data, &mut [], &mut None), Some(6));
+        };
+        // A direct position of two bytes, then of three numbers with four bytes each.
+        set(&mut gx, 0x50, 1 << 9);
+        assert_eq!(gx.known_vertex_bytes(0), 2);
+        set(&mut gx, 0x70, 1 | 4 << 1);
+        assert_eq!(gx.known_vertex_bytes(0), 12);
+        assert_eq!(gx.known_vertex_bytes(1), 2);
+        // The commands of a state come with formats of their own.
+        gx.cp[0x50] = 0;
+        gx.make_room(0);
+        assert_eq!(gx.known_vertex_bytes(0), 0);
+    }
+}

@@ -122,6 +122,12 @@ impl Console {
         if self.cpu.msr & msr::FP == 0 && needs_fpu(code) {
             return self.cpu.interrupt(vector::FP_UNAVAILABLE, pc, 0);
         }
+        self.act(code, pc);
+    }
+
+    /// What instruction `code` at `pc` does; the program's place is behind it already.
+    #[inline(always)]
+    pub fn act(&mut self, code: u32, pc: u32) {
         let op = &Op(code);
         match code >> 26 {
             3 => self.trap(op, pc, op.simm()),

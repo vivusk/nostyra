@@ -244,3 +244,67 @@ fn an_exception_waits_until_it_is_allowed() {
     assert_eq!(machine.core.pc, exception::SAMPLE_END as u16 * 2 + 1);
     assert_eq!(machine.core.calls.top(), 0x19);
 }
+
+/// Everything that an instruction may change.
+#[cfg(not(target_arch = "wasm32"))]
+fn everything(machine: &Machine) -> impl PartialEq {
+    let (core, devices) = (&machine.core, &machine.devices);
+    let stacks = [
+        &core.calls,
+        &core.values,
+        &core.loop_ends,
+        &core.loop_counts,
+    ];
+    (
+        (core.pc, core.ar, core.ix, core.wr, core.ac, core.ax_low),
+        (core.ax_high, core.product, core.product_m2, core.page),
+        (core.status(), core.halted, core.fell_through, core.changes),
+        (stacks.map(Clone::clone), core.pending, core.data.clone()),
+        (devices.to_cpu.high, devices.to_dsp.high, devices.interrupt),
+        devices.unknown.clone(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn every_code_does_the_same_in_its_own_function() {
+    let mut machines = [0; 2].map(|_| Machine::new(&[0x1234; 0x20]));
+    let mut random = 1u64;
+    for code in 0..=u16::MAX {
+        let mut number = || {
+            random = random.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+            (random >> 40) as u16
+        };
+        let numbers: [u16; 16] = std::array::from_fn(|_| number());
+        let mut more = [0; 2];
+        for (i, machine) in machines.iter_mut().enumerate() {
+            let core = &mut machine.core;
+            core.pc = 4;
+            core.halted = false;
+            core.modes = numbers[0] & (status::PLAIN | status::UNSIGNED | status::WIDE);
+            core.page = 0;
+            for n in 0..4 {
+                core.ar[n] = numbers[1 + n] & 0x0FFF;
+                core.ix[n] = numbers[5 + n] & 3;
+            }
+            let wide = |n: usize| i64::from(numbers[n] as i16) << 24 | i64::from(numbers[n + 1]);
+            core.ac = [wide(9), wide(11)];
+            core.product = wide(13);
+            core.ax_low = [numbers[10], numbers[12]];
+            core.ax_high = [numbers[15], numbers[14]];
+            let mut bus = Bus {
+                ram: &mut machine.ram,
+                aram: &mut machine.aram,
+                devices: &mut machine.devices,
+            };
+            more[i] = if i == 0 {
+                machine.core.execute(&mut bus, code)
+            } else {
+                machine.core.execute_known(&mut bus, code)
+            };
+        }
+        assert_eq!(more[0], more[1], "{code:04X}");
+        let [first, second] = &machines;
+        assert!(everything(first) == everything(second), "{code:04X}");
+    }
+}

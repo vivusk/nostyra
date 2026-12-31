@@ -351,6 +351,12 @@ impl Core {
     }
 
     pub fn read_register(&mut self, number: usize) -> u16 {
+        self.get_register(number)
+    }
+
+    /// The same, for where the number is known.
+    #[inline(always)]
+    pub(super) fn get_register(&mut self, number: usize) -> u16 {
         match number {
             0..=3 => self.ar[number],
             4..=7 => self.ix[number - 4],
@@ -377,6 +383,12 @@ impl Core {
     }
 
     pub fn write_register(&mut self, number: usize, value: u16) {
+        self.put_register(number, value);
+    }
+
+    /// The same, for where the number is known.
+    #[inline(always)]
+    pub(super) fn put_register(&mut self, number: usize, value: u16) {
         let word = i64::from(value);
         match number {
             0..=3 => self.ar[number] = value,
@@ -520,7 +532,7 @@ impl Core {
         self.instructions += 1;
         let code = self.fetch();
         self.fell_through = true;
-        let more = self.execute(bus, code);
+        let more = self.do_code(bus, code);
         if self.fell_through && !self.loop_ends.is_empty() {
             self.look_for_loop_end();
         }

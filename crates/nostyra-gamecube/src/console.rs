@@ -2,7 +2,7 @@
 
 use crate::blocks::{ends_block, may_end_block, LONGEST};
 use crate::cpu::{msr, vector, Cpu};
-use crate::decoded::Decoded;
+use crate::decoded::{Decoded, Lag, Windows};
 use crate::disc::Disc;
 use crate::dsp::Dsp;
 use crate::exi::Exi;
@@ -58,6 +58,8 @@ pub struct Counts {
     pub interrupts: u64,
 }
 
+/// `repr(C)`: the processor's registers come first, see `Cpu::gpr`.
+#[repr(C)]
 pub struct Console {
     pub cpu: Cpu,
     pub ram: Vec<u8>,
@@ -89,6 +91,9 @@ pub struct Console {
     pub cleared_code: Vec<(u32, [u8; 32])>,
     /// Blocks that the interpreter knows.
     pub decoded: Decoded,
+    /// How far the interpreter is in the block that it runs.
+    pub lag: Lag,
+    pub windows: Windows,
     #[cfg(translates)]
     pub jit: Option<Box<crate::jit::Jit>>,
     pub rounds: Rounds,
@@ -127,6 +132,8 @@ impl Console {
             changed_code: Vec::new(),
             cleared_code: Vec::new(),
             decoded: Decoded::default(),
+            lag: Lag::default(),
+            windows: Windows::default(),
             #[cfg(translates)]
             jit: None,
             rounds: Rounds::default(),

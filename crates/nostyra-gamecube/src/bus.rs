@@ -8,7 +8,7 @@ use crate::model::{place_of, RAM_BYTES};
 
 pub const CACHE_BYTES: usize = 16 * 1024;
 /// The first digit of addresses in the locked cache.
-const LOCKED: u32 = 0xE;
+pub const LOCKED: u32 = 0xE;
 const HARDWARE: u32 = 0x0C00_0000;
 const FIFO: u32 = 0x0C00_8000;
 const EFB: u32 = 0x0800_0000;
@@ -123,6 +123,7 @@ impl Console {
     access!(read64, write64, read_far64, write_far64, u64, 8);
 
     fn hardware_read(&mut self, at: u32, bytes: u32) -> u64 {
+        self.catch_up();
         self.rounds.reached_out = true;
         if at & 0xFC00_0000 == EFB {
             return self.peek(at, bytes);
@@ -153,6 +154,7 @@ impl Console {
     }
 
     fn hardware_write(&mut self, at: u32, value: u64, bytes: u32) {
+        self.catch_up();
         self.rounds.reached_out = true;
         if at & !31 == FIFO {
             #[cfg(target_arch = "wasm32")]
