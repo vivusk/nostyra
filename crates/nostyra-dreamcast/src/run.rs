@@ -1,15 +1,24 @@
 //! The main loop of the processor.
 
 use crate::bus::Bus;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::chain::{self, Place};
 use crate::code::PAGE;
 use crate::cpu::{exception, sr, Cpu};
 use crate::decode::decode;
 use crate::memory::{Memory, OPS, RAM};
 use crate::op::{kind as k, Op};
+#[cfg(target_arch = "wasm32")]
 use crate::pairs::{pair, with_pairs};
 use crate::plain::{self, After};
 use crate::wait;
 use crate::walk::Start;
+
+/// What instructions reach besides the processor.
+pub struct Around<'a> {
+    pub memory: Memory<'a>,
+    pub bus: &'a mut Bus,
+}
 
 /// The instruction in a slot, or one that is not decoded for good. Rare enough for a function of
 /// its own. T goes in and out by value: the main loop keeps it in a register.
@@ -23,7 +32,7 @@ fn run_apart(
     bus: &mut Bus,
     clock: u64,
 ) -> (After, u32) {
-    let after = plain::run(op, at, cpu, &mut t, &mut memory, bus, |_| clock);
+    let after = plain::run::<false>(op, at, cpu, &mut t, &mut memory, bus, |_| clock);
     if after == After::NotPlain {
         // No slot may hold such an instruction.
         cpu.fault = exception::ILLEGAL;
@@ -44,19 +53,20 @@ pub fn is_code(address: u32) -> bool {
 }
 
 /// Runs until `bus.next_event`, or until the processor sleeps. `clock` is the time.
-pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64) {
+pub fn run(cpu: &mut Cpu, memory: Memory<'_>, bus: &mut Bus, clock: &mut u64) {
     if cpu.pc & 1 != 0 || !is_code(cpu.pc) {
         bus.lose_program(cpu.pc);
         *clock = (*clock).max(bus.next_event);
         return;
     }
+    let mut around = Around { memory, bus };
     let mut time = *clock;
     let mut t = cpu.t;
     let mut at = place(cpu.pc);
 
     macro_rules! rest {
         () => {
-            Op(memory.ops[at]).rest()
+            Op(around.memory.ops[at]).rest()
         };
     }
     macro_rules! leave {
@@ -83,7 +93,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
     macro_rules! jump_near {
         ($at:expr) => {{
             at = $at & (OPS - 1);
-            if time >= bus.next_event {
+            if time >= around.bus.next_event {
                 leave!(address!(at));
             }
             time += rest!();
@@ -92,7 +102,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
     macro_rules! jump {
         ($address:expr) => {{
             let address: u32 = $address;
-            if time >= bus.next_event || address & 1 != 0 || !is_code(address) {
+            if time >= around.bus.next_event || address & 1 != 0 || !is_code(address) {
                 leave!(address);
             }
             // Only the upper byte counts from here on.
@@ -112,7 +122,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             cpu.t = t;
             let back = address!(at.wrapping_sub(1));
             cpu.raise(code, back);
-            bus.report_fault(code, back);
+            around.bus.report_fault(code, back);
             leave!(cpu.pc);
         }};
     }
@@ -132,7 +142,8 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 k::Fsts => cpu.f[slot.n()] = cpu.fpul,
                 _ => {
                     let after;
-                    (after, t) = run_apart(slot, at, cpu, t, memory.again(), bus, time);
+                    (after, t) =
+                        run_apart(slot, at, cpu, t, around.memory.again(), around.bus, time);
                     if after == After::Look && cpu.fault != 0 {
                         fault!(true);
                     }
@@ -145,10 +156,10 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
         ($op:expr) => {{
             let distance = $op.distance();
             let target = (at + 1).wrapping_add_signed(distance as isize);
-            if distance < 0 && time >= bus.watch.look_at && time < bus.next_event {
+            if distance < 0 && time >= around.bus.watch.look_at && time < around.bus.next_event {
                 let from = at;
                 let start = Start { from, target, time };
-                time = wait::look(cpu, t, memory.again(), bus, start);
+                time = wait::look(cpu, t, around.memory.again(), around.bus, start);
             }
             jump_near!(target);
         }};
@@ -160,19 +171,19 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             match $after {
                 After::Nothing => continue,
                 After::NewCode => {
-                    time = bus.now;
+                    time = around.bus.now;
                     enter!(at);
                     continue;
                 }
                 After::Look => {
-                    time = bus.now;
+                    time = around.bus.now;
                     if cpu.fault != 0 {
                         fault!(false);
                     }
                     jump_near!(at);
                     continue;
                 }
-                After::NotPlain => {}
+                After::NotPlain | After::Rare => {}
             }
         };
     }
@@ -213,22 +224,25 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
         }};
     }
     /// Runs the instruction before `at`, whose kind is known.
+    #[cfg(target_arch = "wasm32")]
     macro_rules! known {
         ($kind:ident, $op:expr) => {{
             let op = $op.with_kind(k::$kind);
-            bus.profile.count(k::$kind);
+            around.bus.profile.count(k::$kind);
             let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
-            plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now)
+            plain::run::<false>(op, at - 1, cpu, &mut t, &mut around.memory, around.bus, now)
         }};
     }
     /// The second one of a pair.
+    #[cfg(target_arch = "wasm32")]
     macro_rules! second {
         () => {{
-            let op = Op(memory.ops[at & (OPS - 1)]);
+            let op = Op(around.memory.ops[at & (OPS - 1)]);
             at += 1;
             op
         }};
     }
+    #[cfg(target_arch = "wasm32")]
     macro_rules! run_pair {
         (plain { $($name:ident $first:ident $second:ident,)* }
          jumps { $($jump:ident $before:ident $how:ident,)* } $op:expr) => {
@@ -246,7 +260,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                         after!(after);
                     }
                     let op = second!();
-                    bus.profile.count(k::$how);
+                    around.bus.profile.count(k::$how);
                     branch!($how, op);
                 })*
                 _ => {
@@ -259,17 +273,44 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
 
     enter!(at);
     loop {
-        let op = Op(memory.ops[at & (OPS - 1)]);
-        bus.profile.count(op.kind());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            around.bus.run_ends = time;
+            cpu.t = t;
+            let mut place = Place::new(at);
+            let end = loop {
+                let end = chain::run(cpu, &mut around, place);
+                place = end.place();
+                if end.after() != After::Nothing {
+                    break end;
+                }
+            };
+            time = around.bus.run_ends;
+            (at, t) = (place.at(), cpu.t);
+            after!(end.after());
+        }
+        let op = Op(around.memory.ops[at & (OPS - 1)]);
+        around.bus.profile.count(op.kind());
         at += 1;
         // Most instructions are plain. They come first, so that they need only one jump to
         // the code for their kind.
-        let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
-        after!(plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
+            after!(plain::run::<false>(
+                op,
+                at - 1,
+                cpu,
+                &mut t,
+                &mut around.memory,
+                around.bus,
+                now
+            ));
+        }
         match op.kind() {
             k::Undecoded => {
                 at -= 1;
-                memory.decode_run(at & (OPS - 1));
+                around.memory.decode_run(at & (OPS - 1));
                 enter!(at);
             }
             k::Bt => branch!(Bt, op),
@@ -316,7 +357,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 t = cpu.t;
                 slot!(op);
                 // Interrupts may be allowed again.
-                bus.look_now();
+                around.bus.look_now();
                 leave!(target);
             }
             k::Trapa => {
@@ -336,7 +377,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                     let load = Op::new(k::LoadL, 0, n as u32, 0);
                     // Loads into R0 and puts that back.
                     let (kept, address) = (cpu.r[0], cpu.r[n]);
-                    (_, t) = run_apart(load, at, cpu, t, memory.again(), bus, time);
+                    (_, t) = run_apart(load, at, cpu, t, around.memory.again(), around.bus, time);
                     value = cpu.r[0];
                     cpu.r[0] = kept;
                     cpu.r[n] = address.wrapping_add(4);
@@ -347,7 +388,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 cpu.set_status(value);
                 t = cpu.t;
                 if cpu.sr & sr::BLOCK == 0 {
-                    bus.look_now();
+                    around.bus.look_now();
                 }
                 jump_near!(at);
             }
@@ -355,10 +396,10 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 cpu.t = t;
                 cpu.pc = address!(at - 1);
                 *clock = time;
-                bus.now = time;
-                crate::bios::serve(cpu, memory.again(), bus);
+                around.bus.now = time;
+                crate::bios::serve(cpu, around.memory.again(), around.bus);
                 t = cpu.t;
-                time = time.max(bus.now);
+                time = time.max(around.bus.now);
                 let back = cpu.pc;
                 jump!(back);
             }
@@ -367,13 +408,13 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 t = cpu.divide(op.n(), op.m(), low as usize, count, t);
                 at += 2 * count as usize - 1;
                 for _ in 0..count {
-                    bus.profile.count(k::Rotcl);
-                    bus.profile.count(k::Div1);
+                    around.bus.profile.count(k::Rotcl);
+                    around.bus.profile.count(k::Div1);
                 }
             }
             k::PageEnd => {
                 debug_assert!(at.is_multiple_of(PAGE));
-                let op = decode(memory.opcode(at - 1), 0);
+                let op = decode(around.memory.opcode(at - 1), 0);
                 match op.kind() {
                     k::Bt | k::Bf => {
                         if (t != 0) == (op.kind() == k::Bt) {
@@ -383,7 +424,8 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                         }
                     }
                     _ => {
-                        (_, t) = run_apart(op, at - 1, cpu, t, memory.again(), bus, time);
+                        (_, t) =
+                            run_apart(op, at - 1, cpu, t, around.memory.again(), around.bus, time);
                         if cpu.fault != 0 {
                             fault!(false);
                         }
@@ -391,7 +433,13 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                     }
                 }
             }
+            #[cfg(target_arch = "wasm32")]
             _ => with_pairs!(run_pair op),
+            #[cfg(not(target_arch = "wasm32"))]
+            _ => {
+                cpu.fault = exception::ILLEGAL;
+                fault!(false);
+            }
         }
     }
 }

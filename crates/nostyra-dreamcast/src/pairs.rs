@@ -85,6 +85,7 @@ macro_rules! with_pairs {
         }
     };
 }
+#[cfg(target_arch = "wasm32")]
 pub(crate) use with_pairs;
 
 macro_rules! numbers {
@@ -92,8 +93,10 @@ macro_rules! numbers {
      jumps { $($jump:ident $before:ident $how:ident,)* }) => {
         #[repr(u8)]
         #[allow(clippy::enum_variant_names)]
+        #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
         enum Number { Before = kind::LAST, $($name,)* $($jump,)* }
         /// The kinds of pairs. They go on behind those of single instructions.
+        #[cfg(target_arch = "wasm32")]
         #[allow(non_upper_case_globals)]
         pub mod pair {
             $(pub const $name: u8 = super::Number::$name as u8;)*
@@ -114,6 +117,15 @@ pub fn single(op: Op) -> Op {
     match usize::from(op.kind()).checked_sub(FIRST) {
         Some(pair) => op.with_kind(PAIRS[pair][0]),
         None => op,
+    }
+}
+
+/// The kind of an instruction, and that of a second one that it runs as well.
+#[cfg(not(target_arch = "wasm32"))]
+pub const fn parts(kind: u8) -> [Option<u8>; 2] {
+    match (kind as usize).checked_sub(FIRST) {
+        Some(pair) if pair < PAIRS.len() => [Some(PAIRS[pair][0]), Some(PAIRS[pair][1])],
+        _ => [Some(kind), None],
     }
 }
 

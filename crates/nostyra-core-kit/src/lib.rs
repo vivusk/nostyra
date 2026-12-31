@@ -20,6 +20,7 @@ mod machine;
 mod save_file;
 mod saved_state;
 pub mod state_codec;
+mod steps_macro;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub mod web_exports;
 mod web_files;

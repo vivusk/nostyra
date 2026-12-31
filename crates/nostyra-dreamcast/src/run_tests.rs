@@ -163,3 +163,24 @@ fn events_are_seen_between_jumps_that_are_not_taken() {
         );
     }
 }
+
+/// Instructions go on to the next one's function. Those have to be jumps and not calls, or else
+/// a program that never waits fills the stack.
+#[test]
+fn long_programs_need_no_stack() {
+    let run = || {
+        let mut trial = Trial::new();
+        // dt r1; bt to the end; jmp @r2; add #1, r3; sleep.
+        let program = [0x4110_u16, 0x8902, 0x422B, 0x7301, NOP, SLEEP].map(u16::to_le_bytes);
+        trial.memory.parts().write(0x1_0000, program.as_flattened());
+        let mut cpu = Cpu::new();
+        cpu.pc = RAM_AT + 0x1_0000;
+        (cpu.r[1], cpu.r[2], cpu.r[3]) = (3_000_000, cpu.pc, 0);
+        trial.bus.next_event = u64::MAX;
+        let mut clock = 0;
+        run(&mut cpu, trial.memory.parts(), &mut trial.bus, &mut clock);
+        assert_eq!((cpu.r[1], cpu.r[3], cpu.sleeps), (0, 2_999_999, true));
+    };
+    let small = std::thread::Builder::new().stack_size(1 << 20);
+    small.spawn(run).unwrap().join().unwrap();
+}

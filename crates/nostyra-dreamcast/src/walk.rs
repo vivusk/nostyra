@@ -567,7 +567,7 @@ impl Walk {
         let answer = if asks { self.answer(op) } else { None };
         let result = if is_known { FIXED } else { self.result(op) };
         let mut t = self.cpu.t;
-        plain::run(
+        plain::run::<false>(
             op,
             here,
             &mut self.cpu,

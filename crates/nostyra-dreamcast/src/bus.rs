@@ -61,6 +61,8 @@ pub struct Bus {
     /// The program is over, and the console would show its menu.
     pub is_over: bool,
     pub watch: Watch,
+    /// The time at the end of the run that the processor is in.
+    pub run_ends: u64,
     has_new_code: bool,
     has_fault: bool,
     pub profile: Profile,
@@ -133,6 +135,7 @@ impl Bus {
             sines: Sines::new(),
             is_over: false,
             watch: Watch::new(),
+            run_ends: 0,
             has_new_code: false,
             has_fault: false,
             profile: Profile::default(),

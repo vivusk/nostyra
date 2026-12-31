@@ -13,6 +13,8 @@ mod battery_tests;
 mod bios;
 mod bump;
 pub mod bus;
+#[cfg(not(target_arch = "wasm32"))]
+mod chain;
 #[cfg(test)]
 mod clip_tests;
 mod code;

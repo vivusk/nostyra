@@ -32,22 +32,17 @@ pub fn number(bits: u32) -> f32 {
 /// A number as a register.
 #[inline(always)]
 pub fn register(value: f32) -> u32 {
+    // Without jumps: zero is a frequent result.
     let bits = value.to_bits();
-    if (bits & !SIGN).wrapping_sub(0x0080_0000) < 0x7F00_0000 {
-        bits
-    } else {
-        unusual(bits)
-    }
-}
-
-#[inline(never)]
-fn unusual(bits: u32) -> u32 {
-    if bits & 0x7F80_0000 == 0 {
+    let usual = if bits & 0x7F80_0000 == 0 {
         bits & SIGN
-    } else if bits & 0x007F_FFFF != 0 {
+    } else {
+        bits
+    };
+    if bits & !SIGN > 0x7F80_0000 {
         NAN
     } else {
-        bits
+        usual
     }
 }
 
@@ -85,7 +80,8 @@ fn sum(x: f64, y: f64, border: u64) -> f64 {
     }
 }
 
-#[inline(never)]
+// Rare, but a call would cost all additions the room for their registers.
+#[inline(always)]
 fn beside(x: f64, y: f64, sum: f64) -> f64 {
     if !sum.is_finite() || sum == 0.0 {
         return sum;

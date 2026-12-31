@@ -49,11 +49,15 @@ pub enum After {
     /// It is a jump or something else for the main loop, or no instruction at all. Nothing
     /// has been done.
     NotPlain,
+    /// The quick way does not know this case. Nothing has been done that would matter if the
+    /// instruction runs again from the start.
+    Rare,
 }
 
-/// Runs an instruction. `now` is the time behind it.
+/// Runs an instruction. `now` is the time behind it. With `QUICK` it leaves alone what is rare
+/// and needs functions of its own.
 #[inline(always)]
-pub fn run(
+pub fn run<const QUICK: bool>(
     op: Op,
     at: usize,
     cpu: &mut Cpu,
@@ -84,6 +88,8 @@ pub fn run(
                 let mut bytes = [0; SIZE];
                 bytes.copy_from_slice(&memory.ram[place..place + SIZE]);
                 <$kind>::from_le_bytes(bytes)
+            } else if QUICK {
+                return After::Rare;
             } else {
                 bus.now = now(memory);
                 let value = load_elsewhere(cpu, memory.again(), bus, address, SIZE as u32);
@@ -101,12 +107,24 @@ pub fn run(
             let value: $kind = $value;
             if (address ^ MAIN) & (PLACE | (SIZE as u32 - 1)) == 0 {
                 let place = address as usize & (RAM - SIZE);
+                if QUICK && memory.marks[place / PIECE] != 0 {
+                    return After::Rare;
+                }
                 memory.ram[place..place + SIZE].copy_from_slice(&value.to_le_bytes());
-                if memory.marks[place / PIECE] != 0 {
+                if !QUICK && memory.marks[place / PIECE] != 0 {
                     bus.now = now(memory);
                     if memory.forget(place, SIZE) {
                         after = after.max(After::NewCode);
                     }
+                }
+            } else if QUICK {
+                if !is_queue(address, SIZE as u32) {
+                    return After::Rare;
+                }
+                bus.now = now(memory);
+                cpu.queues[address as usize >> 2 & 15] = value.into();
+                if bus.wants_attention() {
+                    after = after.max(After::Look);
                 }
             } else {
                 bus.now = now(memory);
@@ -134,6 +152,8 @@ pub fn run(
             let (n, m) = (op.n(), op.m());
             if cpu.fpscr & fpscr::DOUBLE == 0 {
                 cpu.f[n] = $single(cpu.f[n], cpu.f[m], cpu.fpscr);
+            } else if QUICK {
+                return After::Rare;
             } else {
                 double(cpu, fpu::Double::$double, n, m);
             }
@@ -202,18 +222,21 @@ pub fn run(
         k::LoadL => n!() = load!(u32, m!()),
         k::LoadIncB => {
             let address = m!();
+            let value = load!(u8, address) as i8 as u32;
             m!() = address.wrapping_add(1);
-            n!() = load!(u8, address) as i8 as u32;
+            n!() = value;
         }
         k::LoadIncW => {
             let address = m!();
+            let value = load!(u16, address) as i16 as u32;
             m!() = address.wrapping_add(2);
-            n!() = load!(u16, address) as i16 as u32;
+            n!() = value;
         }
         k::LoadIncL => {
             let address = m!();
+            let value = load!(u32, address);
             m!() = address.wrapping_add(4);
-            n!() = load!(u32, address);
+            n!() = value;
         }
         k::LoadAtB => cpu.r[0] = load!(u8, m!().wrapping_add(op.number())) as i8 as u32,
         k::LoadAtW => cpu.r[0] = load!(u16, m!().wrapping_add(op.number())) as i16 as u32,
@@ -230,18 +253,18 @@ pub fn run(
         k::StoreL => store!(u32, n!(), m!()),
         k::StoreDecB => {
             let (address, value) = (n!().wrapping_sub(1), m!());
-            n!() = address;
             store!(u8, address, value as u8);
+            n!() = address;
         }
         k::StoreDecW => {
             let (address, value) = (n!().wrapping_sub(2), m!());
-            n!() = address;
             store!(u16, address, value as u16);
+            n!() = address;
         }
         k::StoreDecL => {
             let (address, value) = (n!().wrapping_sub(4), m!());
-            n!() = address;
             store!(u32, address, value);
+            n!() = address;
         }
         k::StoreAtB => store!(u8, m!().wrapping_add(op.number()), cpu.r[0] as u8),
         k::StoreAtW => store!(u16, m!().wrapping_add(op.number()), cpu.r[0] as u16),
@@ -324,20 +347,30 @@ pub fn run(
         }
         k::MacL => {
             let address = n!();
-            n!() = address.wrapping_add(4);
             let a = load!(u32, address);
-            let address = m!();
-            m!() = address.wrapping_add(4);
-            let b = load!(u32, address);
+            // With only one register, the second number lies behind the first one.
+            let other = if op.n() == op.m() {
+                address.wrapping_add(4)
+            } else {
+                m!()
+            };
+            let b = load!(u32, other);
+            n!() = address.wrapping_add(4);
+            m!() = other.wrapping_add(4);
             cpu.multiply_add_long(a, b);
         }
         k::MacW => {
             let address = n!();
-            n!() = address.wrapping_add(2);
             let a = load!(u16, address);
-            let address = m!();
-            m!() = address.wrapping_add(2);
-            let b = load!(u16, address);
+            // With only one register, the second number lies behind the first one.
+            let other = if op.n() == op.m() {
+                address.wrapping_add(2)
+            } else {
+                m!()
+            };
+            let b = load!(u16, other);
+            n!() = address.wrapping_add(2);
+            m!() = other.wrapping_add(2);
             cpu.multiply_add_word(a, b);
         }
         k::ExtsB => n!() = m!() as i8 as u32,
@@ -434,6 +467,9 @@ pub fn run(
         k::Pref => {
             let address = n!();
             if address >> 26 == 0xE0 >> 2 {
+                if QUICK {
+                    return After::Rare;
+                }
                 bus.now = now(memory);
                 bus.send_queue(memory.again(), &cpu.queues, address);
                 if bus.wants_attention() {
@@ -455,8 +491,8 @@ pub fn run(
                 _ => cpu.fpscr,
             };
             let address = n!().wrapping_sub(4);
-            n!() = address;
             store!(u32, address, value);
+            n!() = address;
         }
         k::LdsMach => cpu.mach = n!(),
         k::LdsMacl => cpu.macl = n!(),
@@ -465,8 +501,8 @@ pub fn run(
         k::LdsFpscr => cpu.set_fpscr(n!()),
         k::LdsIncMach | k::LdsIncMacl | k::LdsIncPr | k::LdsIncFpul | k::LdsIncFpscr => {
             let address = n!();
-            n!() = address.wrapping_add(4);
             let value = load!(u32, address);
+            n!() = address.wrapping_add(4);
             match op.kind() {
                 k::LdsIncMach => cpu.mach = value,
                 k::LdsIncMacl => cpu.macl = value,
@@ -483,14 +519,14 @@ pub fn run(
             cpu.t = *t;
             let value = cpu.control(op.m() as u32);
             let address = n!().wrapping_sub(4);
-            n!() = address;
             store!(u32, address, value);
+            n!() = address;
         }
         k::Ldc => cpu.set_control(op.m() as u32 & 15, n!()),
         k::LdcInc => {
             let address = n!();
-            n!() = address.wrapping_add(4);
             let value = load!(u32, address);
+            n!() = address.wrapping_add(4);
             cpu.set_control(op.m() as u32, value);
         }
 
@@ -513,15 +549,15 @@ pub fn run(
         k::FmovLoadIndex => load_float!(m!().wrapping_add(cpu.r[0])),
         k::FmovLoadInc => {
             let address = m!();
-            m!() = address.wrapping_add(float_step!());
             load_float!(address);
+            m!() = address.wrapping_add(float_step!());
         }
         k::FmovStore => store_float!(n!()),
         k::FmovStoreIndex => store_float!(n!().wrapping_add(cpu.r[0])),
         k::FmovStoreDec => {
             let address = n!().wrapping_sub(float_step!());
-            n!() = address;
             store_float!(address);
+            n!() = address;
         }
         k::Fadd => calculate!(fpu::add, Add),
         k::Fsub => calculate!(fpu::sub, Sub),
@@ -621,6 +657,12 @@ fn load_elsewhere(
     bus.read(memory, address, size)
 }
 
+/// Whether a store goes into one of the two store queues.
+#[inline(always)]
+fn is_queue(address: u32, size: u32) -> bool {
+    address >> 26 == 0xE0 >> 2 && size == 4 && address & 3 == 0
+}
+
 /// Stores to anywhere but main memory.
 #[inline(never)]
 fn store_elsewhere(
@@ -632,7 +674,7 @@ fn store_elsewhere(
     value: u32,
 ) {
     // The store queues come first: most vertices go through them.
-    if address >> 26 == 0xE0 >> 2 && size == 4 && address & 3 == 0 {
+    if is_queue(address, size) {
         cpu.queues[address as usize >> 2 & 15] = value;
         return;
     }

@@ -117,7 +117,7 @@ fn every_round_is_as_the_walk_says() {
             if !before.knows_flags {
                 cpu.sr = cpu.sr & !FLAGS | random.next() & FLAGS;
             }
-            plain::run(
+            plain::run::<false>(
                 op,
                 0,
                 &mut cpu,
