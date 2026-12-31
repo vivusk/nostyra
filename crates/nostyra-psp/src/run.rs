@@ -1,13 +1,15 @@
 //! The main loop of the processor.
 
 use crate::bus::Bus;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::chain::{self, Around, Why};
 use crate::code::{cost_of, PAGE};
 use crate::cpu::{reg, Cpu};
 use crate::decode::decode;
 use crate::fpu::CONDITION;
 use crate::memory::{in_ram, Memory, OPS, RAM_START};
 use crate::op::{cost, is_late, kind as k, Op};
-use crate::pairs::{pair, with_pairs};
+use crate::pairs::{pair, parts, with_pairs};
 use crate::plain::{self, decide, After};
 
 /// Why the processor stops.
@@ -23,7 +25,7 @@ pub enum Exit {
 
 /// The address of an instruction.
 #[inline(always)]
-const fn address(at: usize) -> u32 {
+pub const fn address(at: usize) -> u32 {
     RAM_START + (at % OPS) as u32 * 4
 }
 
@@ -57,7 +59,7 @@ fn run_apart(at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut Bus) -
                 k::Syscall => return Way::Leave(next, Exit::Call(slot.value())),
                 k::Slot | k::Illegal => return Way::Leave(here, Exit::Lost),
                 _ => {
-                    plain::run(slot, at + 2, cpu, memory, bus);
+                    plain::run::<false>(slot, at + 2, cpu, memory, bus);
                 }
             }
             Way::Next(next)
@@ -65,10 +67,32 @@ fn run_apart(at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut Bus) -
         k::Syscall => Way::Leave(here + 4, Exit::Call(op.value())),
         k::Illegal => Way::Leave(here, Exit::Lost),
         _ => {
-            plain::run(op, at + 1, cpu, memory, bus);
+            plain::run::<false>(op, at + 1, cpu, memory, bus);
             Way::Next(here.wrapping_add(4))
         }
     }
+}
+
+/// Decodes the instruction in the slot of a jump. Whether [`run_slot`] knows it.
+fn fits_slot(memory: &mut Memory<'_>, at: usize) -> bool {
+    if memory.ops[at] == 0 {
+        memory.decode_run(at);
+    }
+    let kind = parts(Op(memory.ops[at]).kind())[0];
+    (k::Nop..=k::Cache).contains(&kind)
+}
+
+/// Runs a jump, and the instruction behind it that is at `at`. Gives the place where it goes.
+#[inline(never)]
+fn run_slot(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut Bus) -> u32 {
+    let here = address(at.wrapping_sub(1));
+    let (target, always) = decide(cpu, op.value(), here);
+    if target.is_some() || always {
+        let slot = Op(memory.ops[at & (OPS - 1)]);
+        let slot = slot.with_kind(parts(slot.kind())[0]);
+        plain::run::<false>(slot, at + 1, cpu, memory, bus);
+    }
+    target.unwrap_or(here.wrapping_add(8))
 }
 
 /// What the instruction at `at` costs when it runs alone.
@@ -199,7 +223,7 @@ pub fn run(
                     }
                     continue;
                 }
-                After::NotPlain => {}
+                After::NotPlain | After::Rare => {}
             }
         };
     }
@@ -320,7 +344,7 @@ pub fn run(
         ($kind:ident, $op:expr) => {{
             let op = $op.with_kind(k::$kind);
             bus.profile.count(k::$kind);
-            plain::run(op, at, cpu, &mut memory, bus)
+            plain::run::<false>(op, at, cpu, &mut memory, bus)
         }};
     }
     /// The second one of a pair.
@@ -358,12 +382,37 @@ pub fn run(
 
     enter!(at);
     loop {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut around = Around {
+                memory: memory.again(),
+                bus,
+                time,
+                limit,
+                target: 0,
+            };
+            let mut end = chain::run(cpu, &mut around, at);
+            while end.why() == Why::Step {
+                end = chain::run(cpu, &mut around, end.at());
+            }
+            time = around.time;
+            let target = around.target;
+            at = end.at();
+            match end.why() {
+                Why::NotHere | Why::Step => {}
+                Why::Jumped => {
+                    enter!(at);
+                    continue;
+                }
+                Why::Far => jump!(target),
+            }
+        }
         let op = Op(memory.ops[at & (OPS - 1)]);
         bus.profile.count(op.kind());
         at += 1;
         // Most instructions are plain. They come first, so that they need only one jump to
         // the code for their kind.
-        after!(plain::run(op, at, cpu, &mut memory, bus));
+        after!(plain::run::<false>(op, at, cpu, &mut memory, bus));
         match op.kind() {
             k::Undecoded => {
                 at -= 1;
@@ -404,6 +453,9 @@ pub fn run(
             }
             k::Syscall => leave!(address(at), Exit::Call(op.value())),
             k::Illegal => leave!(address(at - 1), Exit::Lost),
+            k::Slot if fits_slot(&mut memory, at & (OPS - 1)) => {
+                jump!(run_slot(op, at, cpu, &mut memory, bus));
+            }
             k::Slot | k::PageEnd => {
                 if op.kind() == k::PageEnd {
                     time += cost_apart(&memory, at - 1);

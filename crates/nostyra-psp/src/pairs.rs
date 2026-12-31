@@ -76,6 +76,19 @@ macro_rules! numbers {
 with_pairs!(numbers);
 
 const FIRST: usize = Number::Before as usize + 1;
+/// So many kinds are there, with those of pairs.
+#[cfg(not(target_arch = "wasm32"))]
+pub const KINDS: usize = FIRST + PAIRS.len();
+
+/// The kind of an instruction, and that of a second one that it runs as well. Otherwise 0.
+pub const fn parts(kind: u16) -> [u16; 2] {
+    let pair = (kind as usize).wrapping_sub(FIRST);
+    if pair < PAIRS.len() {
+        PAIRS[pair]
+    } else {
+        [kind, kind::Undecoded]
+    }
+}
 
 /// By both kinds, the number of a pair, or 0.
 static TABLE: [[u8; 256]; 256] = {

@@ -12,7 +12,7 @@
 
 use crate::decode::{decode, is_prefix, is_vector, jump, Behind};
 use crate::memory::{Memory, CODE, OPS, PIECE};
-use crate::op::{cost, kind, Op, REST_AT};
+use crate::op::{cost, kind, Op, EARLY_AND_LATE, REST_AT};
 use crate::pairs;
 
 /// Instructions per page.
@@ -23,9 +23,6 @@ const RETURN: u32 = 0x03E0_0008;
 
 /// So many instructions before one of the vector unit are looked at for a prefix.
 pub const PREFIX_REACH: usize = 8;
-
-/// How far the numbers of late jumps are from those of the others.
-const LATE: u16 = kind::BeqLate - kind::Beq;
 
 fn is_jump(op: Op) -> bool {
     op.kind() == kind::Slot
@@ -99,7 +96,7 @@ impl Memory<'_> {
                     }
                     Some((better, Behind::First)) => {
                         let late = cost(better.kind());
-                        let late_op = better.with_kind(better.kind() + LATE);
+                        let late_op = better.with_kind(better.kind() + EARLY_AND_LATE);
                         self.ops[end + 1] = late_op.0 | u64::from(late) << REST_AT;
                         op = slot;
                         costs = cost(slot.kind());

@@ -178,6 +178,9 @@ pub fn cost(kind: u16) -> u32 {
     u32::from(COSTS[usize::from(kind) & 511])
 }
 
+/// How far the numbers of late jumps are from those of the others.
+pub const EARLY_AND_LATE: u16 = kind::BeqLate - kind::Beq;
+
 /// Whether nobody may begin here.
 #[inline(always)]
 pub const fn is_late(kind: u16) -> bool {

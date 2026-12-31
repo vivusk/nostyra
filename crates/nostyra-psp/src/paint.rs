@@ -36,6 +36,33 @@ impl Steps {
     }
 }
 
+/// What the compiler may know of a drawing. Nearly all of them have none of what is rare; for
+/// those there are loops of their own that do not ask for it at every group of dots.
+mod kind {
+    /// Of the texture and of how it is put together with what is there: nothing is known.
+    pub const ANY: u8 = 0;
+    pub const NONE: u8 = 1;
+    /// A texture with the nearest texel, and with four of them.
+    pub const HARD: u8 = 2;
+    pub const SOFT: u8 = 3;
+    /// By the alpha of the new colour, and the same added to all of what is there.
+    pub const ALPHA: u8 = 2;
+    pub const ADDS: u8 = 3;
+}
+
+/// Whether a drawing has nothing of what is rare.
+fn is_usual(style: &Style) -> bool {
+    let is_usual_look = |look: &Look| look.function == 0 && !look.levels.counts;
+    style.depth_range.is_none()
+        && style.color_test.is_none()
+        && style.logic.is_none()
+        && style.dither.is_none()
+        && style.fog.is_none()
+        && !style.has_shine
+        && !style.clears
+        && style.look.as_ref().is_none_or(is_usual_look)
+}
+
 pub struct Band {
     /// Dots from one row to the next, with some to spare.
     pub wide: usize,
@@ -237,7 +264,10 @@ fn sample(texels: &Texels, look: &Look, is_soft: bool, u: &Reals, v: &Reals) -> 
     for lane in 0..LANES {
         let (part_x, part_y) = (part_x[lane], part_y[lane]);
         let [a, b, c, d] = [0, 1, 2, 3].map(|i| words[i][lane]);
-        let two = |a: u32, b: u32, part: u32| (a * (16 - part) + b * part) >> 4 & 0xFF_00FF;
+        // a * (16 - part) + b * part. Whatever is borrowed from the upper channel comes back.
+        let two = |a: u32, b: u32, part: u32| {
+            (a << 4).wrapping_add(b.wrapping_sub(a).wrapping_mul(part)) >> 4 & 0xFF_00FF
+        };
         let low = |word: u32| word & 0xFF_00FF;
         let high = |word: u32| word >> 8 & 0xFF_00FF;
         let above = two(low(a), low(b), part_x);
@@ -327,14 +357,14 @@ fn sample_levels(
 
 /// The colour of a texture and that of the face.
 #[inline(always)]
-fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
+fn combine(function: u8, look: &Look, texel: &Colors, color: &Colors) -> Colors {
     let mut to = *color;
     let alpha = if look.has_alpha {
         times(&texel[3], &color[3])
     } else {
         color[3]
     };
-    match look.function {
+    match function {
         0 => {
             // Twice as bright before the digits are cut.
             let shift = if look.doubles { 7 } else { 8 };
@@ -374,7 +404,7 @@ fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
             to[3] = alpha;
         }
     }
-    if look.doubles && look.function > 0 {
+    if look.doubles && function > 0 {
         for channel in &mut to[..3] {
             *channel = lanes(channel, |value| (value * 2).min(255));
         }
@@ -412,17 +442,33 @@ fn factor(which: u8, other: &Shorts, alphas: [&Shorts; 2], fixed: u32) -> Shorts
     }
 }
 
+/// The most frequent way: as much of the new colour as its alpha says.
+#[inline(always)]
+fn blend_by_alpha(color: &mut Colors, below: &Colors) {
+    let alpha = color[3];
+    let rest = lanes(&alpha, |alpha| 255 - alpha);
+    for i in 0..3 {
+        let (a, b) = (share(&color[i], &alpha), share(&below[i], &rest));
+        // Never more than 255.
+        color[i] = both(&a, &b, |a, b| a + b);
+    }
+}
+
+/// Light: as much of the new colour as its alpha says, and all of the old one.
+#[inline(always)]
+fn add_by_alpha(color: &mut Colors, below: &Colors) {
+    let alpha = color[3];
+    for i in 0..3 {
+        let part = share(&color[i], &alpha);
+        color[i] = both(&part, &below[i], |a, b| (a + b).min(255));
+    }
+}
+
 #[inline(always)]
 fn blend(how: &Blend, color: &mut Colors, below: &Colors) {
     let alphas = [&color[3].clone(), &below[3]];
     if (how.how, how.source, how.target) == (0, 2, 3) {
-        let rest = lanes(alphas[0], |alpha| 255 - alpha);
-        for i in 0..3 {
-            let (a, b) = (share(&color[i], alphas[0]), share(&below[i], &rest));
-            // Never more than 255.
-            color[i] = both(&a, &b, |a, b| a + b);
-        }
-        return;
+        return blend_by_alpha(color, below);
     }
     for i in 0..3 {
         let part = |which, fixed: u32, other| factor(which, other, alphas, fixed >> (8 * i));
@@ -510,6 +556,8 @@ fn cut(word: u32, format: u32) -> u32 {
     }
 }
 
+type Row = fn(&mut Band, &Face, &Style, &[Texels], i32, [i32; 2]);
+
 impl Band {
     pub fn new() -> Self {
         Self {
@@ -544,6 +592,7 @@ impl Band {
             .look
             .as_ref()
             .map_or(&[][..], |look| look.texture.levels());
+        let draw = Self::row_for(style, texels);
         let is_fill = style.clears && face.is_plain && style.depth_range.is_none();
         for row in from..to {
             let [from, to] = face.columns(row, &style.clip);
@@ -555,12 +604,66 @@ impl Band {
                 self.fill(face, style, row, from as usize..to as usize);
                 continue;
             }
-            let mut column = from;
-            while column < to {
-                let count = (to - column).min(LANES as i32) as u16;
-                self.group(face, style, texels, row, column, count);
-                column += LANES as i32;
+            draw(self, face, style, texels, row, [from, to]);
+        }
+    }
+
+    /// The dots of a row, with a copy of `group` for this kind of drawing.
+    fn row<const TEXTURE: u8, const BLEND: u8>(
+        &mut self,
+        face: &Face,
+        style: &Style,
+        texels: &[Texels],
+        row: i32,
+        [from, to]: [i32; 2],
+    ) {
+        let mut column = from;
+        while column < to {
+            let count = (to - column).min(LANES as i32) as u16;
+            self.group::<TEXTURE, BLEND>(face, style, texels, row, column, count);
+            column += LANES as i32;
+        }
+    }
+
+    fn row_for(style: &Style, texels: &[Texels]) -> Row {
+        use kind::{ADDS, ALPHA, ANY, HARD, NONE, SOFT};
+        if !is_usual(style) {
+            return Self::row::<ANY, ANY>;
+        }
+        let blend = match &style.blend {
+            None => NONE,
+            Some(how) if (how.how, how.source, how.target) == (0, 2, 3) => ALPHA,
+            Some(how)
+                if (how.how, how.source, how.target) == (0, 2, 10)
+                    && how.fixed[1] & 0xFF_FFFF == 0xFF_FFFF =>
+            {
+                ADDS
             }
+            Some(_) => ANY,
+        };
+        let texture = match &style.look {
+            Some(look) if !texels.is_empty() => {
+                if look.is_soft[0] {
+                    SOFT
+                } else {
+                    HARD
+                }
+            }
+            _ => NONE,
+        };
+        match (texture, blend) {
+            (NONE, NONE) => Self::row::<NONE, NONE>,
+            (NONE, ALPHA) => Self::row::<NONE, ALPHA>,
+            (NONE, ADDS) => Self::row::<NONE, ADDS>,
+            (NONE, _) => Self::row::<NONE, ANY>,
+            (HARD, NONE) => Self::row::<HARD, NONE>,
+            (HARD, ALPHA) => Self::row::<HARD, ALPHA>,
+            (HARD, ADDS) => Self::row::<HARD, ADDS>,
+            (HARD, _) => Self::row::<HARD, ANY>,
+            (_, NONE) => Self::row::<SOFT, NONE>,
+            (_, ALPHA) => Self::row::<SOFT, ALPHA>,
+            (_, ADDS) => Self::row::<SOFT, ADDS>,
+            _ => Self::row::<SOFT, ANY>,
         }
     }
 
@@ -583,7 +686,7 @@ impl Band {
     }
 
     #[inline(always)]
-    fn group(
+    fn group<const TEXTURE: u8, const BLEND: u8>(
         &mut self,
         face: &Face,
         style: &Style,
@@ -592,6 +695,8 @@ impl Band {
         column: i32,
         count: u16,
     ) {
+        // Nothing of what is rare.
+        let is_usual = const { TEXTURE != kind::ANY };
         let start = (row as usize - self.first_row) * self.wide + column as usize;
         let across = (column - face.origin[0]) as f32;
         let along = (row - face.origin[1]) as f32;
@@ -607,7 +712,7 @@ impl Band {
         let mut covered = lanes(&steps.whole, |lane| mask(*lane < count));
         let mut depth = [0; LANES];
         let mut near = covered;
-        let has_range = style.depth_range.is_some();
+        let has_range = !is_usual && style.depth_range.is_some();
         if style.writes_depth || style.depth_test != compare::ALWAYS || has_range {
             depth = lanes(&value(plane::DEPTH), |z| (*z as i32).clamp(0, 65535) as u16);
             if let Some([least, most]) = style.depth_range {
@@ -628,7 +733,12 @@ impl Band {
         } else {
             [0, 1, 2, 3].map(|i| channel(&value(plane::RED + i)))
         };
-        if let (Some(look), Some(first)) = (&style.look, texels.first()) {
+        let look = if TEXTURE == kind::NONE {
+            None
+        } else {
+            style.look.as_ref()
+        };
+        if let (Some(look), Some(first)) = (look, texels.first()) {
             let (mut u, mut v) = (value(plane::U), value(plane::V));
             let distance = value(plane::NEAR);
             if !face.is_even {
@@ -636,12 +746,20 @@ impl Band {
                 u = both(&u, &far, |a, b| a * b);
                 v = both(&v, &far, |a, b| a * b);
             }
-            let texel = if look.levels.counts {
+            let texel = if !is_usual && look.levels.counts {
                 sample_levels(texels, look, face, &covered, [&u, &v, &distance])
             } else {
-                sample(first, look, look.is_soft[0], &u, &v)
+                let is_soft = match TEXTURE {
+                    kind::ANY => look.is_soft[0],
+                    known => known == kind::SOFT,
+                };
+                sample(first, look, is_soft, &u, &v)
             };
-            color = combine(look, &texel, &color);
+            color = if is_usual {
+                combine(0, look, &texel, &color)
+            } else {
+                combine(look.function, look, &texel, &color)
+            };
         }
 
         let mut lives = covered;
@@ -650,7 +768,7 @@ impl Band {
             let reference = [u16::from(test.reference & test.mask); LANES];
             lives = and(&lives, &passes(test.how, &own, &reference));
         }
-        if let Some(test) = &style.color_test {
+        if let (false, Some(test)) = (is_usual, &style.color_test) {
             lives = and(&lives, &color_test(test, &color));
         }
         let old = *words;
@@ -672,23 +790,26 @@ impl Band {
             return;
         }
 
-        if style.has_shine {
+        if !is_usual && style.has_shine {
             for i in 0..3 {
                 let shine = channel(&value(plane::SHINE + i));
                 color[i] = both(&color[i], &shine, |a, b| (a + b).min(255));
             }
         }
-        if let Some(fog) = style.fog {
+        if let (false, Some(fog)) = (is_usual, style.fog) {
             let part = channel(&value(plane::FOG));
             let fog = spread(fog);
             for i in 0..3 {
                 color[i] = mix(&fog[i], &color[i], &part);
             }
         }
-        if let Some(how) = &style.blend {
-            blend(how, &mut color, &below);
+        match &style.blend {
+            Some(_) if BLEND == kind::ALPHA => blend_by_alpha(&mut color, &below),
+            Some(_) if BLEND == kind::ADDS => add_by_alpha(&mut color, &below),
+            Some(how) if BLEND == kind::ANY => blend(how, &mut color, &below),
+            _ => {}
         }
-        if let Some(matrix) = &style.dither {
+        if let (false, Some(matrix)) = (is_usual, &style.dither) {
             let line = &matrix[row as usize & 3];
             for channel in &mut color[..3] {
                 for lane in 0..LANES {
@@ -697,11 +818,11 @@ impl Band {
                 }
             }
         }
-        if !style.clears {
+        if is_usual || !style.clears {
             color[3] = stencil;
         }
         let mut new = unite(&color);
-        if let Some(how) = style.logic {
+        if let (false, Some(how)) = (is_usual, style.logic) {
             new = both(&new, &old, |a, b| {
                 logic(how, *a, *b) & 0xFF_FFFF | a & 0xFF00_0000
             });

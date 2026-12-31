@@ -830,3 +830,48 @@ fn lists_can_be_in_video_memory() {
         desk.ge.finish();
     }
 }
+
+/// Most drawings have a loop of their own, which knows what they do not have. A logic operation
+/// that only copies changes nothing, but takes the loop for everything.
+#[test]
+fn usual_drawings_look_as_with_the_loop_for_everything() {
+    // By alpha, light, the same with less than all of what is there, and a difference.
+    let blends = [
+        None,
+        Some((0x32, 0)),
+        Some((0xA2, 0xFF_FFFF)),
+        Some((0xA2, 0x80_FF40)),
+        Some((0x232, 0)),
+    ];
+    let texture = 0x0415_0000;
+    for (is_textured, filter) in [(false, 0), (true, 0), (true, 0x101)] {
+        for blend in blends {
+            let picture = |goes_the_long_way: bool| {
+                let mut desk = Desk::new(0, 64, 0);
+                for i in 0..64 * 64 {
+                    let word = (i as u32).wrapping_mul(0x9E37_79B9);
+                    desk.ge.store(texture as usize % VRAM + 4 * i, 4, word);
+                }
+                desk.rectangle([0, 0], [[0, 0], [64, 40]], 0x8040_C020);
+                if is_textured {
+                    desk.texture(texture, 64, 6);
+                    desk.set(cmd::FUNCTION, 1 << 8);
+                    desk.set(cmd::FILTER, filter);
+                }
+                if let Some((how, fixed)) = blend {
+                    desk.set(cmd::BLENDS, 1);
+                    desk.set(cmd::BLEND, how);
+                    desk.set(cmd::TARGET_FACTOR, fixed);
+                }
+                desk.set(cmd::HAS_LOGIC, goes_the_long_way.into());
+                desk.set(cmd::LOGIC, 3);
+                desk.rectangle([3, 5], [[1, 2], [62, 38]], 0x90FF_80C0);
+                desk.run();
+                (0..64 * 40).map(|i| desk.dot(4 * i)).collect::<Vec<_>>()
+            };
+            let (own, any) = (picture(false), picture(true));
+            assert!(own == any, "{is_textured} {filter:x} {blend:x?}");
+            assert!(own.iter().any(|dot| *dot != own[0]));
+        }
+    }
+}

@@ -11,6 +11,7 @@ use crate::curves::Surface;
 use crate::ge_state::{cmd, float, State};
 use crate::geometry::{join, project, skin, Draw, Setup, BAND, BANDS};
 use crate::memory::{in_ram, plain, Memory, RAM};
+use crate::quick_hash::Quick;
 use crate::renderer::{read_texture, Renderer};
 use crate::style::{clip, Style};
 use crate::target::{pages, Target};
@@ -115,7 +116,7 @@ pub struct Ge {
     needed: Vec<u64>,
     target: Option<(Target, [i32; 4], bool)>,
     pub renderer: Renderer,
-    textures: HashMap<Key, Cached>,
+    textures: HashMap<Key, Cached, Quick>,
     /// Texels of all that are kept.
     kept: usize,
     /// The last texture since the list went on.
@@ -154,7 +155,7 @@ impl Ge {
             drawn: vec![0; PAGES],
             needed: vec![0; PAGES],
             target: None,
-            textures: HashMap::new(),
+            textures: HashMap::default(),
             kept: 0,
             last_key: None,
             load: Load::default(),

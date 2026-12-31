@@ -15,6 +15,8 @@ pub enum After {
     NewCode(Op),
     /// It is a jump or something else for the main loop. Nothing has been done.
     NotPlain,
+    /// The quick way does not know this case. Nothing has been done.
+    Rare,
 }
 
 /// Tells the memory that marked pieces have changed.
@@ -28,9 +30,16 @@ fn touch(memory: &mut Memory<'_>, place: usize, size: usize, next: usize) -> Aft
     }
 }
 
-/// Runs the instruction at `at - 1`.
+/// Runs the instruction at `at - 1`. With `QUICK` it leaves alone what is rare and needs functions
+/// of its own: other memory, and code that changes.
 #[inline(always)]
-pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut Bus) -> After {
+pub fn run<const QUICK: bool>(
+    op: Op,
+    at: usize,
+    cpu: &mut Cpu,
+    memory: &mut Memory<'_>,
+    bus: &mut Bus,
+) -> After {
     let mut after = After::Nothing;
     macro_rules! s {
         () => {
@@ -56,6 +65,8 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
                 let mut bytes = [0; SIZE];
                 bytes.copy_from_slice(&memory.ram[place..place + SIZE]);
                 <$kind>::from_le_bytes(bytes)
+            } else if QUICK {
+                return After::Rare;
             } else {
                 bus.load(address, SIZE as u32) as $kind
             }
@@ -69,10 +80,15 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
             if let Some(place) = in_ram(address, SIZE) {
                 // Only programs with a mistake use others, and this one is in one piece.
                 let place = place & !(SIZE - 1);
+                if QUICK && memory.marks[place / PIECE] != 0 {
+                    return After::NotPlain;
+                }
                 memory.ram[place..place + SIZE].copy_from_slice(&value.to_le_bytes());
-                if memory.marks[place / PIECE] != 0 {
+                if !QUICK && memory.marks[place / PIECE] != 0 {
                     after = touch(memory, place, SIZE, at);
                 }
+            } else if QUICK {
+                return After::Rare;
             } else {
                 bus.store(address, SIZE as u32, value.into());
             }
@@ -304,6 +320,8 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
                 let mut bytes = [0; 16];
                 bytes.copy_from_slice(&memory.ram[place..place + 16]);
                 u128::from_le_bytes(bytes)
+            } else if QUICK {
+                return After::Rare;
             } else {
                 bus.load_quad(address)
             };
@@ -314,13 +332,18 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
             let address = cpu.r[op.vs() & 63].wrapping_add(op.offset()) & !15;
             let value = vfpu::load(&cpu.v, op.vd(), 3);
             if let Some(place) = in_ram(address, 16) {
+                if QUICK && memory.marks[place / PIECE] != 0 {
+                    return After::NotPlain;
+                }
                 let target = &mut memory.ram[place..place + 16];
                 for (target, word) in target.as_chunks_mut::<4>().0.iter_mut().zip(value) {
                     target.copy_from_slice(&word.to_le_bytes());
                 }
-                if memory.marks[place / PIECE] != 0 {
+                if !QUICK && memory.marks[place / PIECE] != 0 {
                     after = touch(memory, place, 16, at);
                 }
+            } else if QUICK {
+                return After::Rare;
             } else {
                 for (i, word) in value.into_iter().enumerate() {
                     bus.store(address + 4 * i as u32, 4, word);
@@ -367,6 +390,7 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
         k::Vfpu => {
             let opcode = op.raw();
             match opcode >> 26 {
+                0x35 | 0x3D if QUICK => return After::NotPlain,
                 0x35 | 0x3D => after = partial(cpu, memory, bus, opcode, at),
                 _ => vfpu::run(cpu, opcode),
             }

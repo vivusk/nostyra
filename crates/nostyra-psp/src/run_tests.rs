@@ -203,7 +203,7 @@ fn quick_vector_instructions_are_right() {
         let mut other = machine.cpu.clone();
         crate::vfpu::run(&mut other, opcode);
         let mut memory = machine.memory.parts();
-        plain::run(op, 1, &mut machine.cpu, &mut memory, &mut machine.bus);
+        plain::run::<false>(op, 1, &mut machine.cpu, &mut memory, &mut machine.bus);
         assert_eq!(machine.cpu.v, other.v, "{opcode:08x} {}", op.kind());
     }
     assert!(quick > 20_000);
@@ -299,4 +299,17 @@ fn prefixes_do_not_depend_on_what_was_decoded_before() {
             assert_eq!(vc[0], 0xE4);
         }
     }
+}
+
+/// Instructions go on to the next one's function. Those have to be jumps and not calls, or else
+/// a program that never waits fills the stack.
+#[test]
+fn long_programs_need_no_stack() {
+    let run = || {
+        // addiu r4, r4, -1; bne r4, r0, back; addiu r2, r2, 1.
+        let program = [0x2484_FFFF, 0x1480_FFFE, 0x2442_0001];
+        assert_eq!(result(&program, &[(2, 0), (4, 3_000_000)]), 3_000_000);
+    };
+    let small = std::thread::Builder::new().stack_size(1 << 20);
+    small.spawn(run).unwrap().join().unwrap();
 }

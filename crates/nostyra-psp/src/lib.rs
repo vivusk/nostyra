@@ -10,6 +10,8 @@
 pub mod atrac3;
 pub mod atrac3plus;
 pub mod bus;
+#[cfg(not(target_arch = "wasm32"))]
+mod chain;
 mod clock;
 mod code;
 pub mod console;
@@ -39,6 +41,7 @@ mod paint;
 mod pairs;
 mod plain;
 pub mod profile;
+mod quick_hash;
 pub mod renderer;
 mod reverb;
 mod reverb_tables;
