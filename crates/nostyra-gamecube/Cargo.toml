@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 content-file-source.workspace = true
 disc-image.workspace = true
 nostyra-core-kit.workspace = true
+nostyra-jit-kit.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -31,13 +32,6 @@ web-sys = { version = "=0.3.106", features = ["OffscreenCanvas"] }
 nostyra-core-kit = { workspace = true, features = ["describe"] }
 encoding_rs = "0.8"
 fontdue.workspace = true
-
-# Memory for translated code.
-[target.'cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
-libc = "0.2"
-
-[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
 
 [[example]]
 name = "wasm_harness"

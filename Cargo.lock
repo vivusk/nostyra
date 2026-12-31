@@ -4273,14 +4273,13 @@ dependencies = [
  "disc-image",
  "encoding_rs",
  "fontdue",
- "libc",
  "nostyra-core-kit",
+ "nostyra-jit-kit",
  "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
- "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4308,6 +4307,14 @@ dependencies = [
  "nostyra-core-kit",
  "nostyra-gb-sound",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nostyra-jit-kit"
+version = "0.8.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4392,14 +4399,13 @@ version = "0.8.0"
 dependencies = [
  "content-file-source",
  "disc-image",
- "libc",
  "nostyra-core-kit",
+ "nostyra-jit-kit",
  "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
- "windows-sys 0.60.2",
 ]
 
 [[package]]

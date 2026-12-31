@@ -111,7 +111,9 @@ impl Programs {
     }
 }
 
+// A page gives nobody a graphics card without waiting.
 #[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::super::gpu::Gpu;
     use super::super::memory::Pages;

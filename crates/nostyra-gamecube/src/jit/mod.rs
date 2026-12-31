@@ -19,7 +19,7 @@ mod x64;
 #[cfg(target_arch = "aarch64")]
 use arm64 as machine;
 #[cfg(not(target_arch = "wasm32"))]
-use native::{Block, UNIT};
+use native::Block;
 #[cfg(target_arch = "x86_64")]
 use x64 as machine;
 

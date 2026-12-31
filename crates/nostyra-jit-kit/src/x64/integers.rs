@@ -1,9 +1,8 @@
 //! The instructions that calculate with integers and compare them; see `asm`.
 
-use super::asm::Asm;
-use super::registers::{Real, SPARE};
+use super::asm::{Asm, Real, SPARE};
 use super::writer::{Alu, Place, Shift, Test, RAX, RDX};
-use crate::jit::translate::names::{Cond, Reg, ZR};
+use crate::names::{Cond, Reg, ZR};
 
 macro_rules! calculations {
     ($($name:ident $what:ident $wide:literal)*) => {
@@ -48,7 +47,14 @@ impl Asm {
                 _ => self.mov_x(d, n),
             };
         }
-        let with = self.place(m);
+        let with = if wide && matches!(self.real(m), Real::Word(..)) {
+            // Behind the word is something else.
+            debug_assert!(self.goal(d) != SPARE);
+            self.fetch(true, SPARE, m);
+            SPARE.into()
+        } else {
+            self.place(m)
+        };
         let to = match self.goal(d) {
             to if with == Place::Reg(to) && d != n => SPARE,
             to => to,
@@ -198,6 +204,21 @@ impl Asm {
         self.long_product(false, d, n, m);
     }
 
+    pub fn mul(&mut self, d: Reg, n: Reg, m: Reg) {
+        self.fetch(false, SPARE, n);
+        let by = self.place(m);
+        self.out.mul(false, SPARE, by);
+        self.finish(d, SPARE);
+    }
+
+    /// Turns 32 bits to the right.
+    pub fn ror_const(&mut self, d: Reg, n: Reg, by: u32) {
+        let to = self.goal(d);
+        self.bring(false, to, n);
+        self.out.shift_const(Shift::TurnRight, false, to, by);
+        self.finish(d, to);
+    }
+
     /// `d = a - n * m`.
     pub fn msub(&mut self, d: Reg, n: Reg, m: Reg, a: Reg) {
         if m == ZR {
@@ -272,10 +293,10 @@ impl Asm {
         self.compare(true, n, ZR);
     }
 
-    pub(super) fn compare_const(&mut self, wide: bool, n: Reg, value: i32) {
+    pub fn compare_const(&mut self, wide: bool, n: Reg, value: i32) {
         self.numbers = false;
         match self.real(n) {
-            Real::Frame(_) => {
+            Real::Frame(_) | Real::Word(..) => {
                 let place = self.place(n);
                 self.out.alu_const(Alu::Cmp, wide, place, value);
             }
@@ -310,7 +331,7 @@ impl Asm {
         self.out.test_const(place, value);
     }
 
-    pub(super) fn test(&self, cond: Cond) -> Test {
+    pub fn test(&self, cond: Cond) -> Test {
         use Cond::*;
         match cond {
             Eq => Test::Equal,
@@ -346,7 +367,7 @@ impl Asm {
         }
         // What is in `d` already, or can go there first, is the one to stay.
         let (stays, comes, cond) = if d == n || n == ZR && d != m {
-            (n, m, cond.not())
+            (n, m, cond.opposite())
         } else {
             (m, n, cond)
         };

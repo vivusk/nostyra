@@ -11,7 +11,7 @@ use crate::model::Model;
 /// Room for translated code, in units: instructions of a machine where all have the same
 /// length, or bytes.
 const ROOM: usize = (64 << 20) / UNIT;
-pub(super) const UNIT: usize = size_of::<Unit>();
+const UNIT: usize = size_of::<Unit>();
 /// The table of blocks has an entry for every instruction that memory can hold: 32 MB on a
 /// GameCube. On a Wii it is that of 64 MB, and again so many for the second memory.
 pub(super) const fn entries(model: Model) -> usize {

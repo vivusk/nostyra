@@ -1,5 +1,5 @@
 //! Writes x86-64 instructions as bytes, with the processor's own registers. Encodings from
-//! Intel's architecture manual, volume 2. Grown out of the one of the GameCube core.
+//! Intel's architecture manual, volume 2.
 
 /// A register of the processor, of either kind.
 pub type Hard = u32;
@@ -44,6 +44,8 @@ pub enum Test {
     Above = 7,
     Sign = 8,
     NoSign = 9,
+    /// After a comparison of numbers: one of them was none.
+    Unordered = 10,
     Less = 12,
     NotLess = 13,
     NotGreater = 14,
@@ -65,6 +67,7 @@ pub enum Alu {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Shift {
+    TurnRight = 1,
     Left = 4,
     Right = 5,
     RightSigned = 7,
@@ -252,6 +255,12 @@ impl Writer {
         }
     }
 
+    /// One or two bytes, made longer to 32 bits with their sign.
+    pub fn load_signed(&mut self, size: usize, d: Hard, from: Place) {
+        let form = if size == 0 { WORD.byte_at(from) } else { WORD };
+        self.plain(form, &[0x0F, 0xBE | size as u8], d, from);
+    }
+
     pub fn set(&mut self, d: Hard, value: u32) {
         self.short(0xB8, d);
         self.bytes(&value.to_le_bytes());
@@ -332,6 +341,11 @@ impl Writer {
         self.plain(WORD.wide(wide), &[0x85], a, a.into());
     }
 
+    pub fn compare_byte(&mut self, a: Place, value: u8) {
+        self.plain(WORD.byte_at(a).after(1), &[0x80], Alu::Cmp as Hard, a);
+        self.code.push(value);
+    }
+
     pub fn test_const(&mut self, a: Place, value: u32) {
         self.plain(WORD.after(4), &[0xF7], 0, a);
         self.bytes(&value.to_le_bytes());
@@ -370,6 +384,7 @@ impl Writer {
             Shift::Left => 1,
             Shift::RightSigned => 2,
             Shift::Right => 3,
+            Shift::TurnRight => unreachable!("there is no such instruction"),
         };
         let vex = Vex {
             prefix,

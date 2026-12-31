@@ -2,7 +2,7 @@
 
 use super::asm::{Asm, Compared};
 use super::code::Kind;
-use crate::jit::translate::names::{Cond, Reg, ZR};
+use crate::names::{Cond, Reg, ZR};
 
 macro_rules! calculations {
     ($($name:ident $code:literal $get:ident $put:ident)*) => {
@@ -193,7 +193,7 @@ impl Asm {
     // ---- comparisons: the operands are kept until somebody asks ----
 
     /// Keeps the two values on the stack.
-    pub(super) fn keep_compared(&mut self, kind: Kind) {
+    pub fn keep_compared(&mut self, kind: Kind) {
         let (first, second) = (self.spare(kind, 1), self.spare(kind, 2));
         self.out.set(second);
         self.out.set(first);
@@ -247,7 +247,7 @@ impl Asm {
     }
 
     /// 1 or 0 onto the stack.
-    pub(super) fn condition(&mut self, cond: Cond) {
+    pub fn condition(&mut self, cond: Cond) {
         use Cond::*;
         let Some(compared) = self.compared else {
             unreachable!("nothing was compared");

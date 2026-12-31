@@ -1,18 +1,20 @@
-//! The instructions that the translators ask for: each does what the ARM64 instruction of
-//! that name does. Every register they name is a local variable; the page's own compiler
-//! finds registers for those. This file has the names, the moves and the jumps; the rest
-//! is in `integers`, `vectors` and `numbers`.
+//! Writes the instructions of blocks and of the vector units' programs; see the shared
+//! writer. This file has what concerns the console: where its registers are, and the ways
+//! between blocks and to the core. The rest is in `vectors` and `numbers`.
 
 use std::mem::offset_of;
+use std::ops::{Deref, DerefMut};
+
+use nostyra_jit_kit::wasm::code::{Function, Kind, Local, Writer};
+use nostyra_jit_kit::wasm::{self, Near, LOADS, STORES};
 
 use super::bridge::Places;
-use super::code::{Function, Kind, Local, Writer};
 use super::{stub, FIRST_VECTORS};
 use crate::console::Console;
 use crate::ee::cpu::Cpu;
 use crate::jit::calls;
-use crate::jit::translate::names::{unit, Cond, Hole, Reg};
-use crate::jit::translate::names::{AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE, ZR};
+use crate::jit::translate::names::{unit, Reg};
+use crate::jit::translate::names::{AT, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE};
 use crate::jit::translate::vectors::QUOTIENTS;
 use crate::jit::translate::Way;
 use crate::jit::units;
@@ -26,93 +28,63 @@ const SECOND: Local = 1;
 const QUAD_READ: usize = stub::READS + 4;
 const QUAD_WRITE: usize = stub::WRITES + 4;
 
-/// More than there are names.
-const NAMES: usize = 96;
 const NONE: Local = Local::MAX;
 
-/// What was compared last.
-#[derive(Clone, Copy)]
-pub(super) struct Compared {
-    pub kind: Kind,
-    pub first: Local,
-    pub second: Local,
-}
-
 pub struct Asm {
-    pub(super) out: Writer,
+    base: wasm::Asm,
     pub(super) places: Places,
     of_unit: bool,
-    integers: [Local; NAMES],
     vectors: [Local; FIRST_VECTORS],
-    /// Names that got a value.
-    written: u128,
     quotients_written: bool,
-    pub(super) compared: Option<Compared>,
-    /// Locals for values on their way.
-    spare: Vec<(Kind, Local)>,
 }
 
-/// Codes of loads and stores, by size, and what a load does to longer registers.
-const LOADS: [(u8, u8); 4] = [(0x31, 0), (0x33, 1), (0x35, 2), (0x29, 3)];
-const SIGNED_LOADS: [(u8, u8); 4] = [(0x30, 0), (0x32, 1), (0x34, 2), (0x29, 3)];
-const STORES: [(u8, u8); 4] = [(0x3C, 0), (0x3D, 1), (0x3E, 2), (0x37, 3)];
+impl Deref for Asm {
+    type Target = wasm::Asm;
 
-/// Where a value is in memory: a local with an address or none, and a constant.
-#[derive(Clone, Copy)]
-pub(super) struct Near(Option<Local>, u32);
-
-macro_rules! offset {
-    ($($load:ident $store:ident $size:literal)*) => {
-        $(pub fn $load(&mut self, t: Reg, n: Reg, at: usize) {
-            let place = self.near(n, at);
-            let by = self.address(place);
-            self.out.access(LOADS[$size].0, LOADS[$size].1, by);
-            self.put(t);
-        }
-        pub fn $store(&mut self, t: Reg, n: Reg, at: usize) {
-            let place = self.near(n, at);
-            let by = self.address(place);
-            self.get(t);
-            self.out.access(STORES[$size].0, STORES[$size].1, by);
-        })*
-    };
+    fn deref(&self) -> &wasm::Asm {
+        &self.base
+    }
 }
-macro_rules! loads {
-    ($($name:ident $list:ident $size:literal)*) => {
-        $(pub fn $name(&mut self, t: Reg, n: Reg, m: Reg) {
-            let by = self.sum(n, m);
-            self.out.access($list[$size].0, $list[$size].1, by);
-            self.put(t);
-        })*
-    };
+
+impl DerefMut for Asm {
+    fn deref_mut(&mut self) -> &mut wasm::Asm {
+        &mut self.base
+    }
 }
 
 impl Asm {
-    /// For a block of the main processor.
-    pub fn new(places: Places) -> Self {
+    fn with_bases(places: Places, of_unit: bool, bases: [(Reg, Near); 2]) -> Self {
+        let mut bases = bases.to_vec();
+        bases.push((SP, Near(None, places.frame)));
         Self {
-            out: Writer::default(),
+            base: wasm::Asm::new(places.memory, bases),
             places,
-            of_unit: false,
-            integers: [NONE; NAMES],
+            of_unit,
             vectors: [NONE; FIRST_VECTORS],
-            written: 0,
             quotients_written: false,
-            compared: None,
-            spare: Vec::new(),
         }
     }
 
-    /// For a program of a vector unit.
+    /// For a block of the main processor.
+    pub fn new(places: Places) -> Self {
+        let in_console = |part: usize| Near(Some(FIRST), part as u32);
+        let bases = [
+            (UNIT, in_console(offset_of!(Console, vu0.reg))),
+            (CPU, in_console(offset_of!(Console, cpu))),
+        ];
+        Self::with_bases(places, false, bases)
+    }
+
+    /// For a program of a vector unit. The state of the pipelines has the name of the main
+    /// processor's registers.
     pub fn of_unit(places: Places) -> Self {
-        Self {
-            of_unit: true,
-            ..Self::new(places)
-        }
+        let bases = [(UNIT, Near(Some(FIRST), 0)), (CPU, Near(Some(SECOND), 0))];
+        Self::with_bases(places, true, bases)
     }
 
     /// The registers that a unit's programs keep, and where they live between blocks.
-    fn kept(&self) -> Vec<(Reg, Near)> {
+    /// Whether they change is there, too.
+    fn kept(&self) -> Vec<(Local, bool, Near)> {
         let integers = (1..16).map(|i| (unit::integer(i), UNIT, offset_of!(Registers, vi) + i * 4));
         integers
             .chain([
@@ -121,20 +93,21 @@ impl Asm {
                 (unit::CYCLES, unit::STATE, units::CYCLES * 4),
                 (unit::BEFORE, unit::STATE, units::BEFORE * 4),
             ])
-            .filter(|(reg, _, _)| self.integers[*reg as usize] != NONE)
-            .map(|(reg, base, at)| (reg, self.near(base, at)))
+            .filter_map(|(reg, base, at)| {
+                let (local, is_written) = self.used(reg)?;
+                Some((local, is_written, self.near(base, at)))
+            })
             .collect()
     }
 
     pub fn into_code(mut self) -> Function {
         let (mut first, mut save) = (Writer::default(), Writer::default());
         if self.of_unit {
-            for (reg, Near(base, by)) in self.kept() {
-                let local = self.integers[reg as usize];
+            for (local, is_written, Near(base, by)) in self.kept() {
                 first.get(base.unwrap_or(FIRST));
                 first.access(LOADS[2].0, LOADS[2].1, by);
                 first.set(local);
-                if self.written >> reg & 1 != 0 {
+                if is_written {
                     save.get(base.unwrap_or(FIRST));
                     save.get(local);
                     save.access(STORES[2].0, STORES[2].1, by);
@@ -164,23 +137,9 @@ impl Asm {
             first.op(0xAC);
             first.set(slice);
         }
-        self.out.finish(&first.into_bytes(), &save.into_bytes())
-    }
-
-    pub fn here(&self) -> usize {
-        self.out.here()
-    }
-
-    // ---- names ----
-
-    pub(super) fn name(&mut self, reg: Reg) -> Local {
-        let local = self.integers[reg as usize];
-        if local != NONE {
-            return local;
-        }
-        let local = self.out.local(Kind::I64);
-        self.integers[reg as usize] = local;
-        local
+        self.base
+            .out
+            .finish(&first.into_bytes(), &save.into_bytes())
     }
 
     pub(super) fn vector_name(&mut self, reg: Reg) -> Local {
@@ -193,90 +152,15 @@ impl Asm {
         local
     }
 
-    /// A local for values on their way; the same one for the same number.
-    pub(super) fn spare(&mut self, kind: Kind, number: usize) -> Local {
-        let known = self.spare.iter().filter(|(k, _)| *k == kind).nth(number);
-        if let Some((_, local)) = known {
-            return *local;
-        }
-        let local = self.out.local(kind);
-        self.spare.push((kind, local));
-        self.spare(kind, number)
-    }
-
-    /// The value of a register onto the stack, all of it or 32 bits.
-    pub(super) fn get(&mut self, reg: Reg) {
-        if reg == ZR || reg == CODE {
-            return self.out.i64(0);
-        }
-        let local = self.name(reg);
-        self.out.get(local);
-    }
-
-    pub(super) fn get32(&mut self, reg: Reg) {
-        if reg == ZR {
-            return self.out.i32(0);
-        }
-        self.get(reg);
-        self.out.op(0xA7);
-    }
-
-    /// From the stack into a register.
-    pub(super) fn put(&mut self, reg: Reg) {
-        self.written |= 1 << reg;
-        let local = self.name(reg);
-        self.out.set(local);
-    }
-
-    pub(super) fn put32(&mut self, reg: Reg) {
-        self.out.op(0xAD);
-        self.put(reg);
-    }
-
     pub(super) fn quotients_change(&mut self) {
         self.quotients_written = true;
     }
 
     // ---- memory ----
 
-    pub(super) fn near(&self, base: Reg, at: usize) -> Near {
-        let in_console = |part: usize| Near(Some(FIRST), (part + at) as u32);
-        match base {
-            SP => Near(None, self.places.frame + at as u32),
-            UNIT if self.of_unit => Near(Some(FIRST), at as u32),
-            UNIT => in_console(offset_of!(Console, vu0.reg)),
-            // The same name for units: the state of their pipelines.
-            CPU if self.of_unit => Near(Some(SECOND), at as u32),
-            CPU => in_console(offset_of!(Console, cpu)),
-            _ => unreachable!("{base} is no address"),
-        }
-    }
-
-    /// The part of an address that is not constant, onto the stack; gives the rest.
-    pub(super) fn address(&mut self, place: Near) -> u32 {
-        match place.0 {
-            Some(base) => self.out.get(base),
-            None => self.out.i32(0),
-        }
-        place.1
-    }
-
-    /// The same for a register in a memory whose place is known.
-    pub(super) fn sum(&mut self, base: Reg, index: Reg) -> u32 {
-        debug_assert!(base == RAM);
-        self.get32(index);
-        self.places.memory
-    }
-
-    offset! { ldr str 2 ldr_x str_x 3 }
-    loads! {
-        ldrh_at LOADS 1 ldr_x_at LOADS 3
-        ldrsb_at SIGNED_LOADS 0 ldrsh_at SIGNED_LOADS 1 ldrsw_at SIGNED_LOADS 2
-    }
-
     pub fn ldr_at(&mut self, t: Reg, n: Reg, m: Reg) {
         if n != TABLE {
-            return self.load(2, t, m);
+            return self.base.ldr_at(t, n, m);
         }
         // Pages of blocks, by way of a list of them.
         self.get32(m);
@@ -287,90 +171,28 @@ impl Asm {
         self.out.op(0x76);
         self.out.i32(2);
         self.out.op(0x74);
-        self.out.access(0x28, 2, self.places.table);
+        let list = self.places.table;
+        self.out.access(0x28, 2, list);
         self.out.op(0x6A);
         self.out.access(LOADS[2].0, LOADS[2].1, 0);
         self.put(t);
-    }
-
-    /// Word `m` of a table.
-    pub fn ldr_words(&mut self, t: Reg, n: Reg, m: Reg) {
-        self.get32(n);
-        self.get32(m);
-        self.out.i32(2);
-        self.out.op(0x74);
-        self.out.op(0x6A);
-        self.out.access(LOADS[2].0, LOADS[2].1, 0);
-        self.put(t);
-    }
-
-    pub fn str_at(&mut self, t: Reg, n: Reg, m: Reg) {
-        debug_assert!(n == RAM);
-        self.store(2, t, m);
     }
 
     /// Moves of `1 << size` bytes of main memory, `at` from its start.
     pub fn load(&mut self, size: usize, to: Reg, at: Reg) {
         if size == 4 {
-            return self.ldr_q_at(to, RAM, at);
+            self.ldr_q_at(to, RAM, at);
+        } else {
+            self.base.load(size, to, at);
         }
-        let by = self.sum(RAM, at);
-        self.out.access(LOADS[size].0, LOADS[size].1, by);
-        self.put(to);
     }
 
     pub fn store(&mut self, size: usize, from: Reg, at: Reg) {
         if size == 4 {
-            return self.str_q_at(from, RAM, at);
+            self.str_q_at(from, RAM, at);
+        } else {
+            self.base.store(size, from, at);
         }
-        let by = self.sum(RAM, at);
-        self.get(from);
-        self.out.access(STORES[size].0, STORES[size].1, by);
-    }
-
-    // ---- moves ----
-
-    pub fn mov(&mut self, d: Reg, n: Reg) {
-        self.get32(n);
-        self.put32(d);
-    }
-
-    pub fn mov_x(&mut self, d: Reg, n: Reg) {
-        if d != n {
-            self.get(n);
-            self.put(d);
-        }
-    }
-
-    pub fn set(&mut self, d: Reg, value: u32) {
-        self.set_x(d, value.into());
-    }
-
-    pub fn set_x(&mut self, d: Reg, value: u64) {
-        self.out.i64(value);
-        self.put(d);
-    }
-
-    fn longer(&mut self, code: u8, d: Reg, n: Reg) {
-        self.get(n);
-        self.out.op(code);
-        self.put(d);
-    }
-
-    pub fn sxtb(&mut self, d: Reg, n: Reg) {
-        self.longer(0xC2, d, n);
-    }
-
-    pub fn sxth(&mut self, d: Reg, n: Reg) {
-        self.longer(0xC3, d, n);
-    }
-
-    pub fn sxtw(&mut self, d: Reg, n: Reg) {
-        self.longer(0xC4, d, n);
-    }
-
-    pub fn uxth(&mut self, d: Reg, n: Reg) {
-        self.and_const(d, n, 0xFFFF, ZR);
     }
 
     // ---- jumps ----
@@ -463,6 +285,7 @@ impl Asm {
     pub fn call(&mut self, goal: usize) {
         let function = super::function(&calls::calls(), goal) as u32;
         let quad = matches!(goal, QUAD_READ | QUAD_WRITE);
+        let room = self.places.quad;
         if self.of_unit {
             self.out.get(SECOND);
             self.out.access(0x28, 2, units::CALL as u32 * 4);
@@ -477,13 +300,13 @@ impl Asm {
             self.out.i32(0);
             let value = self.vector_name(0);
             self.out.get(value);
-            self.out.access_vector(0x0B, 4, self.places.quad);
+            self.out.access_vector(0x0B, 4, room);
         }
         self.out.get(FIRST);
         self.get32(AT);
         match goal {
             stub::EXECUTE => self.out.i64(0),
-            _ if quad => self.out.i64(self.places.quad.into()),
+            _ if quad => self.out.i64(room.into()),
             _ if goal >= stub::WRITES => self.get(VALUE),
             _ => self.out.i64(0),
         }
@@ -496,7 +319,7 @@ impl Asm {
         }
         if quad {
             self.out.i32(0);
-            self.out.access_vector(0x00, 4, self.places.quad);
+            self.out.access_vector(0x00, 4, room);
             let value = self.vector_name(0);
             self.out.set(value);
         }
@@ -525,33 +348,6 @@ impl Asm {
         self.spent();
         self.out.op(0x7D);
         self.out.access(STORES[2].0, STORES[2].1, slice_at());
-    }
-
-    pub fn b(&mut self) -> Hole {
-        Hole(self.out.branch())
-    }
-
-    pub fn b_if(&mut self, cond: Cond) -> Hole {
-        let start = self.here();
-        self.condition(cond);
-        Hole(self.out.branch_if(start))
-    }
-
-    pub fn cbz(&mut self, n: Reg) -> Hole {
-        let start = self.here();
-        self.get32(n);
-        self.out.op(0x45);
-        Hole(self.out.branch_if(start))
-    }
-
-    pub fn cbnz(&mut self, n: Reg) -> Hole {
-        let start = self.here();
-        self.get32(n);
-        Hole(self.out.branch_if(start))
-    }
-
-    pub fn fill_here(&mut self, hole: Hole) {
-        self.out.land(hole.0);
     }
 }
 

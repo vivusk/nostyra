@@ -2,17 +2,14 @@
 
 pub mod asm;
 mod constants;
-#[cfg(test)]
-mod encodings;
-mod integers;
 mod numbers;
-mod packed;
 mod registers;
 mod stubs;
 mod unit_stubs;
 mod vectors;
-mod writer;
 
+pub use nostyra_jit_kit::x64::{link, no_link};
+use nostyra_jit_kit::x64::{packed, writer};
 pub use registers::{INTEGERS, VECTORS};
 pub use stubs::{Stubs, FLAGS_AT};
 pub use unit_stubs::{UnitStubs, SPARE_AT};
@@ -51,14 +48,4 @@ pub fn unit_stubs(calls: &Calls) -> (Vec<Unit>, UnitStubs) {
     let mut asm = asm::Asm::of_unit(0);
     let stubs = unit_stubs::build(&mut asm, calls);
     (asm.into_code(), stubs)
-}
-
-/// The distance at `place` of a jump that goes to `goal`.
-pub fn link(place: usize, goal: usize) -> [Unit; 4] {
-    writer::distance(place + 4, goal)
-}
-
-/// The same as long as there is no goal: to the next instruction.
-pub fn no_link() -> [Unit; 4] {
-    [0; 4]
 }

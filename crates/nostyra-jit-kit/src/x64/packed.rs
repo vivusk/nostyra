@@ -59,7 +59,7 @@ impl Writer {
     two! {
         movups 0 1 0x10 movaps 0 1 0x28 movss_load 2 1 0x10 movd 1 1 0x6E
         movshdup 2 1 0x16 movsldup 2 1 0x12 ucomiss 0 1 0x2E movmskps 0 1 0x50
-        cvtdq2ps 0 1 0x5B cvttps2dq 2 1 0x5B pbroadcastd 1 2 0x58
+        cvtdq2ps 0 1 0x5B cvttps2dq 2 1 0x5B cvttss2si 2 1 0x2C pbroadcastd 1 2 0x58
         pabsw 1 2 0x1D pabsd 1 2 0x1E pmovmskb 1 1 0xD7
     }
     into_memory! {
@@ -69,6 +69,7 @@ impl Writer {
         andps 0 1 0x54 orps 0 1 0x56 xorps 0 1 0x57
         addps 0 1 0x58 mulps 0 1 0x59 subps 0 1 0x5C minps 0 1 0x5D maxps 0 1 0x5F
         addss 2 1 0x58 mulss 2 1 0x59 subss 2 1 0x5C divss 2 1 0x5E sqrtss 2 1 0x51
+        fmadd231ss 1 2 0xB9 cvtsi2ss 2 1 0x2A
         movlhps 0 1 0x16 movhlps 0 1 0x12
         pand 1 1 0xDB por 1 1 0xEB pxor 1 1 0xEF
         paddb 1 1 0xFC paddw 1 1 0xFD paddd 1 1 0xFE paddq 1 1 0xD4
@@ -86,7 +87,7 @@ impl Writer {
         pmullw 1 1 0xD5 pmulhw 1 1 0xE5 pshufb 1 2 0x00
     }
     three_by! {
-        shufps 0 1 0xC6 cmpps 0 1 0xC2 blendps 1 3 0x0C insertps 1 3 0x21
+        shufps 0 1 0xC6 cmpps 0 1 0xC2 cmpss 2 1 0xC2 blendps 1 3 0x0C insertps 1 3 0x21
         pblendw 1 3 0x0E palignr 1 3 0x0F
     }
     two_by! {

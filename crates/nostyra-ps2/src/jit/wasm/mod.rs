@@ -4,10 +4,10 @@
 
 pub mod asm;
 pub mod bridge;
-pub mod code;
-mod integers;
 mod numbers;
 mod vectors;
+
+pub use nostyra_jit_kit::wasm::code;
 
 use super::calls::Calls;
 use super::translate::names::Reg;

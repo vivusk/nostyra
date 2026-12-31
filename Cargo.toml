@@ -35,6 +35,8 @@ members = [
     "crates/netplay-session",
     # What our own cores share, then the cores.
     "crates/nostyra-core-kit",
+    # What the cores that translate programs share.
+    "crates/nostyra-jit-kit",
     # Our own SNES libretro core (cdylib), loaded like any other core.
     "crates/nostyra-snes",
     # The 6502 for our cores of machines built around one.
@@ -95,6 +97,7 @@ rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
 nostyra-core-kit = { path = "crates/nostyra-core-kit" }
+nostyra-jit-kit = { path = "crates/nostyra-jit-kit" }
 nostyra-gb-sound = { path = "crates/nostyra-gb-sound" }
 nostyra-cpu-6502 = { path = "crates/nostyra-cpu-6502" }
 rewind-ring = { path = "crates/rewind-ring" }

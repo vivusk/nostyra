@@ -194,6 +194,7 @@ nostyra/
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
 │   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (experimental); see §3.19
+│   ├── nostyra-jit-kit/       # writers of machine code (ARM64, x86-64, WebAssembly) and memory for it, shared by nostyra-gamecube and nostyra-ps2
 │   ├── nostyra-psp/           # our own PSP core as a libretro cdylib (experimental); see §3.20
 │   ├── nostyra-gamecube/      # our own GameCube and Wii core as a libretro cdylib (experimental); see §3.21
 │   ├── nostyra-ps2/           # our own PlayStation 2 core as a libretro cdylib (experimental); see §3.22

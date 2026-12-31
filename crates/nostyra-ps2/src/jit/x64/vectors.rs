@@ -326,7 +326,17 @@ impl Asm {
 }
 
 /// Words with a bound, which the processor has only for bytes and halves.
-impl Writer {
+trait Bounds {
+    fn add_held(&mut self, d: Hard, n: Hard, m: Place);
+    fn subtract_held(&mut self, d: Hard, n: Hard, m: Place);
+    /// The result in `X_SPARE`, or the bound on the side of `n` where `X_OTHER` says so.
+    fn held(&mut self, d: Hard, n: Hard);
+    /// Without a sign: no more is added than there is room for.
+    fn add_below(&mut self, d: Hard, n: Hard, m: Place);
+    fn subtract_above(&mut self, d: Hard, n: Hard, m: Place);
+}
+
+impl Bounds for Writer {
     fn add_held(&mut self, d: Hard, n: Hard, m: Place) {
         self.paddd(X_SPARE, n, m);
         // Too large or too small: the sum has a sign that neither operand has.
@@ -344,14 +354,12 @@ impl Writer {
         self.held(d, n);
     }
 
-    /// The result in `X_SPARE`, or the bound on the side of `n` where `X_OTHER` says so.
     fn held(&mut self, d: Hard, n: Hard) {
         self.shift_parts(2, 4, x(V1), n, 31);
         self.pxor(x(V1), x(V1), ABSOLUTE);
         self.choose(d, X_SPARE, x(V1), X_OTHER);
     }
 
-    /// Without a sign: no more is added than there is room for.
     fn add_below(&mut self, d: Hard, n: Hard, m: Place) {
         self.pcmpeqd(X_SPARE, X_SPARE, X_SPARE);
         self.pxor(X_SPARE, X_SPARE, m);

@@ -1,60 +1,37 @@
-//! Memory that holds and runs translated code, and the calls between that and Rust. With
-//! the files beside it for each system, the only place of this core with unsafe code.
+//! Memory that holds and runs translated code, and the calls between that and Rust: the
+//! only place of this core with unsafe code.
 #![allow(unsafe_code)]
 
-#[cfg(unix)]
-mod unix;
-#[cfg(windows)]
-mod windows;
+use std::ops::{Deref, DerefMut};
+
+use nostyra_jit_kit::memory;
 
 use super::machine::Unit;
-use super::UNIT;
 use crate::console::Console;
 use crate::cpu::Cpu;
 use crate::model::{Model, MORE_BYTES};
-#[cfg(unix)]
-use unix as system;
-#[cfg(windows)]
-use windows as system;
 
-/// A stretch of memory that may be written and executed.
-pub struct CodeMemory {
-    start: *mut Unit,
-    units: usize,
+/// Memory with translated code.
+pub struct CodeMemory(memory::CodeMemory<Unit>);
+
+impl Deref for CodeMemory {
+    type Target = memory::CodeMemory<Unit>;
+
+    fn deref(&self) -> &memory::CodeMemory<Unit> {
+        &self.0
+    }
 }
 
-// SAFETY: the memory belongs to this value alone.
-unsafe impl Send for CodeMemory {}
+impl DerefMut for CodeMemory {
+    fn deref_mut(&mut self) -> &mut memory::CodeMemory<Unit> {
+        &mut self.0
+    }
+}
 
 impl CodeMemory {
     /// `None` where the system does not allow it.
     pub fn new(units: usize) -> Option<Self> {
-        system::reserve(units * UNIT).map(|start| Self {
-            start: start.cast(),
-            units,
-        })
-    }
-
-    pub fn units(&self) -> usize {
-        self.units
-    }
-
-    /// Puts code at `at` and makes the processor see it.
-    pub fn write(&mut self, at: usize, code: &[Unit]) {
-        assert!(at + code.len() <= self.units);
-        // SAFETY: the range is inside the memory of `new`; nothing runs this memory
-        // meanwhile, as the thread that owns it is here.
-        unsafe {
-            let to = self.start.add(at).cast();
-            system::write(to, code.as_ptr().cast(), code.len() * UNIT);
-        }
-    }
-}
-
-impl Drop for CodeMemory {
-    fn drop(&mut self) {
-        // SAFETY: the memory of `new`, which nothing uses any more.
-        unsafe { system::release(self.start.cast(), self.units * UNIT) };
+        memory::CodeMemory::new(units).map(Self)
     }
 }
 
@@ -130,18 +107,17 @@ impl CodeMemory {
     /// Runs translated code from `at` until it comes back; tells why, see `WAITS` and
     /// `STALE`.
     pub fn enter(&self, entry: usize, at: usize, console: &mut Console, table: &[u32]) -> u64 {
-        assert!(entry < self.units && at < self.units);
+        let (start, entry, goal) = (self.address(0), self.address(entry), self.address(at));
         let console: *mut Console = console;
         // SAFETY: `entry` is the code that `stubs` wrote for this very signature. It uses
         // the pointers inside the blocks they come from, and calls the functions above
         // only with the `console` given here, while no other reference to it is in use.
         unsafe {
-            let run: Entry = std::mem::transmute(self.start.add(entry));
+            let run: Entry = std::mem::transmute(entry);
             let cpu = &raw mut (*console).cpu;
             let ram = (*console).ram.as_mut_ptr();
             let cache = (*console).cache.as_mut_ptr();
-            let goal = self.start.add(at);
-            run(cpu, ram, table.as_ptr(), self.start, goal, console, cache)
+            run(cpu, ram, table.as_ptr(), start, goal, console, cache)
         }
     }
 }

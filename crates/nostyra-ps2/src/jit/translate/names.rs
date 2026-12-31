@@ -1,11 +1,7 @@
 //! Names for registers of the machine that runs the core, the same for every machine:
 //! each says for itself what they really are.
 
-pub type Reg = u32;
-
-/// The register that is always zero, or the stack pointer as the base of an address.
-pub const ZR: Reg = 31;
-pub const SP: Reg = 31;
+pub use nostyra_jit_kit::names::{Cond, Hole, Lanes, Reg, RAM, SP, ZR};
 
 // Registers 0 and 1 are for moments. Those from 3 on, as many as the machine has, hold
 // what the program calculates with.
@@ -22,7 +18,6 @@ pub const UNIT: Reg = 21;
 /// The next instruction's address below, the cycles so far above.
 pub const WHERE: Reg = 2;
 pub const CPU: Reg = 19;
-pub const RAM: Reg = 20;
 pub const TABLE: Reg = 22;
 pub const CODE: Reg = 23;
 /// What a branch found out before its delay slot ran.
@@ -55,57 +50,3 @@ pub mod unit {
         }
     }
 }
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u32)]
-#[allow(dead_code)]
-pub enum Cond {
-    Eq = 0,
-    Ne = 1,
-    /// Without a sign, at least.
-    Cs = 2,
-    Lo = 3,
-    Mi = 4,
-    Pl = 5,
-    Hi = 8,
-    Ls = 9,
-    Ge = 10,
-    Lt = 11,
-    Gt = 12,
-    Le = 13,
-}
-
-impl Cond {
-    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
-    pub fn not(self) -> Self {
-        use Cond::*;
-        match self {
-            Eq => Ne,
-            Ne => Eq,
-            Cs => Lo,
-            Lo => Cs,
-            Mi => Pl,
-            Pl => Mi,
-            Hi => Ls,
-            Ls => Hi,
-            Ge => Lt,
-            Lt => Ge,
-            Gt => Le,
-            Le => Gt,
-        }
-    }
-}
-
-/// The size of a vector's parts.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u32)]
-pub enum Lanes {
-    Bytes = 0,
-    Halves = 1,
-    Words = 2,
-    Doubles = 3,
-}
-
-/// A branch whose goal is not known yet.
-#[derive(Clone, Copy, Debug)]
-pub struct Hole(pub usize);

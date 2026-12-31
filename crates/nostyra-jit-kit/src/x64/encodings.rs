@@ -1,7 +1,7 @@
 //! The bytes of instructions with awkward operands, and of all the usual ones with vectors,
 //! beside those of an assembler.
 
-use super::packed::{LESS, NOT_LESS};
+use super::packed::{EQUAL, LESS, NOT_LESS};
 use super::writer::Place::{At, Code, Sum, Words};
 use super::writer::{Alu, Shift, Test, Writer};
 
@@ -326,4 +326,39 @@ fn places_in_the_code_are_found() {
         hex(&writer),
         "e9fbffffff".to_owned() + "c4e379040df100000000" + "0f8f01000000" + "c3"
     );
+}
+
+#[test]
+fn more_instructions_have_the_right_bytes() {
+    check(&[
+        (
+            "vcmpeqss xmm1, xmm12, dword ptr [rbp + 64]",
+            "c59ac24d4000",
+            |w| w.cmpss(1, 12, At(5, 64), EQUAL),
+        ),
+        ("vfmadd231ss xmm0, xmm4, xmm13", "c4c259b9c5", |w| {
+            w.fmadd231ss(0, 4, 13)
+        }),
+        ("vcvtsi2ss xmm9, xmm9, r10d", "c441322aca", |w| {
+            w.cvtsi2ss(9, 9, 10)
+        }),
+        ("vcvttss2si r10d, xmm9", "c4417a2cd1", |w| {
+            w.cvttss2si(10, 9)
+        }),
+        ("cmp byte ptr [r14 + rdx], 0", "41803c1600", |w| {
+            w.compare_byte(Sum(14, 2, 0), 0)
+        }),
+        ("ror r12d, 16", "41c1cc10", |w| {
+            w.shift_const(Shift::TurnRight, false, 12, 16)
+        }),
+        ("movsx r13d, byte ptr [rbx + rax]", "440fbe2c03", |w| {
+            w.load_signed(0, 13, Sum(3, 0, 0))
+        }),
+        ("movsx esi, word ptr [rbx + rax]", "0fbf3403", |w| {
+            w.load_signed(1, 6, Sum(3, 0, 0))
+        }),
+        ("imul r11d, dword ptr [rbp + 40]", "440faf5d28", |w| {
+            w.mul(false, 11, At(5, 40))
+        }),
+    ]);
 }

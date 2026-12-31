@@ -4,27 +4,14 @@
 
 use std::mem::offset_of;
 
-use super::writer::{Hard, RAX, RBP, RBX, RCX, RDI, RDX, RSI};
 use crate::console::Console;
 use crate::jit::translate::names::Reg;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Real {
-    Hard(Hard),
-    /// In the frame. A value of 32 bits has zeros above it there as well.
-    Frame(i32),
-    /// Only for addresses: a register plus a constant.
-    Near(Hard, i32),
-    Zero,
-    /// Nobody uses this name.
-    Nowhere,
-}
+use nostyra_jit_kit::x64::writer::{Hard, RAX, RBP, RBX, RCX, RDI, RDX, RSI};
+pub use nostyra_jit_kit::x64::{Real, SPARE};
 
 use Real::{Frame, Near, Nowhere, Zero};
 
-/// For values on their way; no name stands for it.
-pub const SPARE: Hard = 11;
-/// The same for vectors.
+/// For vectors on their way; no name stands for it.
 pub const X_SPARE: Hard = 14;
 pub const X_OTHER: Hard = 15;
 

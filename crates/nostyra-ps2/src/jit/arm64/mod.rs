@@ -5,6 +5,7 @@ mod stubs;
 mod unit_stubs;
 mod vectors;
 
+pub use nostyra_jit_kit::arm64::{link, no_link};
 pub use stubs::{Stubs, FLAGS_AT};
 pub use unit_stubs::{UnitStubs, SPARE_AT};
 
@@ -37,24 +38,12 @@ pub const LARGEST_BLOCK: usize = 32 << 10;
 pub fn stubs(calls: &Calls) -> (Vec<Unit>, Stubs) {
     let mut asm = asm::Asm::default();
     let stubs = stubs::build(&mut asm, calls);
-    (asm.code, stubs)
+    (asm.into_code(), stubs)
 }
 
 /// The same for programs of the vector units.
 pub fn unit_stubs(calls: &Calls) -> (Vec<Unit>, UnitStubs) {
     let mut asm = asm::Asm::default();
     let stubs = unit_stubs::build(&mut asm, calls);
-    (asm.code, stubs)
-}
-
-/// The branch at `place` that goes to `goal`.
-pub fn link(place: usize, goal: usize) -> [Unit; 1] {
-    let mut asm = asm::Asm::default();
-    asm.b_by(goal as i64 - place as i64, false);
-    [asm.code[0]]
-}
-
-/// The same branch as long as there is no goal: to the next instruction.
-pub fn no_link() -> [Unit; 1] {
-    link(0, 1)
+    (asm.into_code(), stubs)
 }

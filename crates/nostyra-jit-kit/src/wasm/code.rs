@@ -1,5 +1,4 @@
-//! Writes functions of WebAssembly, and modules made of them. Grown out of the GameCube
-//! core's.
+//! Writes functions of WebAssembly, and modules made of them.
 
 /// The number of a local variable.
 pub type Local = u32;
@@ -38,7 +37,7 @@ enum What {
     /// A branch to a label, if the number on the stack is not 0 or in any case.
     BranchIf(usize),
     Branch(usize),
-    /// Registers that functions keep in locals go to memory; see `Function::finish`.
+    /// Registers that functions keep in locals go to memory; see `Writer::finish`.
     Save,
 }
 
