@@ -82,8 +82,18 @@ impl Core {
     /// Carries out some instructions in a row. Returns where a jump among them leads to.
     #[inline(always)]
     pub fn run(&mut self, ops: &[Op]) -> u32 {
-        let mut target = NO_JUMP;
-        for op in ops {
+        #[cfg(not(target_arch = "wasm32"))]
+        return crate::rsp_chain::run(self, ops, NO_JUMP);
+        #[cfg(target_arch = "wasm32")]
+        ops.iter()
+            .fold(NO_JUMP, |target, op| self.one(op.kind, op, target))
+    }
+
+    /// Carries out one instruction of this kind. Returns where it leads to if it jumps, and
+    /// otherwise `target`.
+    #[inline(always)]
+    pub fn one(&mut self, kind: Kind, op: &Op, mut target: u32) -> u32 {
+        {
             macro_rules! a {
                 () => {
                     self.r[usize::from(op.a & 63)]
@@ -120,7 +130,7 @@ impl Core {
                     $($eight:ident $four:ident $two:ident $one:ident =>
                         |$unit:ident, $x:ident, $y:ident| $value:expr;)*
                 ) => {
-                    match op.kind {
+                    match kind {
                         $($others)*
                         $(
                             Kind::$eight => run!(@ $unit, $x, $y, $value, eight),
@@ -182,7 +192,7 @@ impl Core {
                 Kind::BranchNotPositive => branch!(a!() as i32 <= 0),
                 Kind::BranchPositive => branch!(a!() as i32 > 0),
                 Kind::BranchNegative | Kind::BranchNotNegative => {
-                    branch!(((a!() as i32) < 0) == (op.kind == Kind::BranchNegative));
+                    branch!(((a!() as i32) < 0) == (kind == Kind::BranchNegative));
                     set!(op.imm >> 16);
                 }
                 Kind::LoadByte => set!(self.bytes::<1>(address!())[0] as i8 as u32),

@@ -6,9 +6,30 @@
 /// Writes to register 0 go here.
 pub const NOWHERE: u8 = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Kind {
+macro_rules! kinds {
+    ($($(#[$about:meta])* $name:ident,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum Kind {
+            $($(#[$about])* $name,)*
+        }
+
+        impl Kind {
+            /// The kind with this number.
+            #[inline(always)]
+            #[allow(non_upper_case_globals)]
+            pub const fn new(number: u8) -> Self {
+                $(const $name: u8 = Kind::$name as u8;)*
+                match number {
+                    $($name => Self::$name,)*
+                    _ => Self::Undecoded,
+                }
+            }
+        }
+    };
+}
+
+kinds! {
     /// Not looked at yet, or written over since.
     Undecoded,
     Nop,
@@ -161,11 +182,33 @@ pub struct Op {
 }
 
 impl Op {
-    pub const UNDECODED: Self = Self::new(Kind::Undecoded, 0, 0, 0, 0);
     const NOP: Self = Self::new(Kind::Nop, 0, 0, 0, 0);
 
     const fn new(kind: Kind, a: u8, b: u8, c: u8, imm: u32) -> Self {
         Self { kind, a, b, c, imm }
+    }
+
+    /// The same as one number, as it is kept: so it is loaded at once. 0 is
+    /// [`Kind::Undecoded`].
+    #[inline(always)]
+    pub fn bits(self) -> u64 {
+        self.kind as u64
+            | u64::from(self.a) << 8
+            | u64::from(self.b) << 16
+            | u64::from(self.c) << 24
+            | u64::from(self.imm) << 32
+    }
+
+    /// Takes such a number apart again, whose kind is known.
+    #[inline(always)]
+    pub const fn from_bits(kind: Kind, bits: u64) -> Self {
+        Self::new(
+            kind,
+            (bits >> 8) as u8,
+            (bits >> 16) as u8,
+            (bits >> 24) as u8,
+            (bits >> 32) as u32,
+        )
     }
 }
 

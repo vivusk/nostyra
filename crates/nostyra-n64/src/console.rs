@@ -15,6 +15,7 @@ use crate::pi::Pi;
 use crate::profile::{Profile, Unit};
 use crate::rdp::Rdp;
 use crate::rsp::Rsp;
+use crate::run::Way;
 use crate::saves::Saves;
 use crate::si::{Controller, Si};
 use crate::vi::Vi;
@@ -76,6 +77,8 @@ pub struct Console {
     pub field_is_over: bool,
     pub outputs: Outputs,
     pub profile: Profile,
+    /// Only while a block runs.
+    pub(crate) way: Way,
 }
 
 impl Console {
@@ -97,6 +100,7 @@ impl Console {
             mi_interrupts: 0,
             mi_mask: 0,
             ri: [0; 8],
+            way: Way::default(),
             clock: 0,
             next_event: 0,
             times: [NEVER; EVENTS],

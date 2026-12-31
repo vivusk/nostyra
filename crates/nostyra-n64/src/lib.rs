@@ -11,6 +11,8 @@ mod bus;
 #[cfg(test)]
 mod bus_tests;
 mod cartridge;
+#[cfg(not(target_arch = "wasm32"))]
+mod chain;
 mod code;
 pub mod console;
 mod cpu;
@@ -40,6 +42,8 @@ mod rdp_span;
 mod rdp_tests;
 mod rdp_texture;
 mod rsp;
+#[cfg(not(target_arch = "wasm32"))]
+mod rsp_chain;
 mod rsp_core;
 mod rsp_memory;
 mod rsp_op;

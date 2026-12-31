@@ -70,6 +70,8 @@ pub struct Page {
     pub virtual_page: u32,
     pub physical: u32,
 }
+/// So many are kept, each at the place that its lowest bits say.
+const PAGES: usize = 32;
 const NO_PAGE: Page = Page {
     virtual_page: u32::MAX,
     physical: 0,
@@ -88,7 +90,7 @@ pub struct Cpu {
     /// The latch of COP2.
     pub cop2: u64,
     /// Results of the TLB that hold until it changes: loads, stores.
-    pages: [Page; 2],
+    pages: [[Page; PAGES]; 2],
 }
 
 impl StateItem for Cpu {
@@ -129,7 +131,7 @@ impl Cpu {
             tlb: [TlbEntry::default(); 32],
             linked: false,
             cop2: 0,
-            pages: [NO_PAGE; 2],
+            pages: [[NO_PAGE; PAGES]; 2],
         }
     }
 
@@ -139,7 +141,7 @@ impl Cpu {
     }
 
     pub fn forget_pages(&mut self) {
-        self.pages = [NO_PAGE; 2];
+        self.pages = [[NO_PAGE; PAGES]; 2];
     }
 
     /// The entry of the TLB that covers an address, and which half of it.
@@ -162,7 +164,8 @@ impl Cpu {
             _ if self.status() & status::ERL != 0 && address >> 31 == 0 => return Ok(address),
             _ => {}
         }
-        let page = self.pages[usize::from(write)];
+        let place = address as usize >> 12 & (PAGES - 1);
+        let page = self.pages[usize::from(write)][place];
         if page.virtual_page == address >> 12 {
             return Ok(page.physical | address & 0xFFF);
         }
@@ -180,7 +183,7 @@ impl Cpu {
         }
         let inside = (entry.mask | 0x1FFF) >> 1;
         let physical = (lo >> 6 << 12) & !inside | address & inside;
-        self.pages[usize::from(write)] = Page {
+        self.pages[usize::from(write)][place] = Page {
             virtual_page: address >> 12,
             physical: physical & !0xFFF,
         };

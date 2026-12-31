@@ -25,7 +25,8 @@ pub const LONGEST_BYTES: usize = (LONGEST + 2) * 4;
 const PIECE: usize = 64;
 
 struct Decoded {
-    ops: Box<[Op; OPS]>,
+    /// See [`Op::bits`].
+    ops: Box<[u64; OPS]>,
     /// Per instruction, the block that starts there: length in the lower six bits, cost in
     /// cycles above. 0: not known yet.
     blocks: Box<[u16; OPS]>,
@@ -52,7 +53,7 @@ fn filled<T: Copy, const N: usize>(value: T) -> Box<[T; N]> {
 impl Decoded {
     fn new() -> Self {
         Self {
-            ops: filled(Op::UNDECODED),
+            ops: filled(0),
             blocks: filled(0),
             pieces: filled(false),
         }
@@ -63,7 +64,7 @@ impl Decoded {
         for piece in pieces {
             if std::mem::take(&mut self.pieces[piece]) {
                 let first = piece * PIECE / 4;
-                self.ops[first..first + PIECE / 4].fill(Op::UNDECODED);
+                self.ops[first..first + PIECE / 4].fill(0);
                 // Blocks that reach into the piece start at most so far before it.
                 let start = first.saturating_sub(LONGEST + 2);
                 self.blocks[start..first + PIECE / 4].fill(0);
@@ -102,7 +103,7 @@ impl Code {
     }
 
     #[inline(always)]
-    pub fn op(&self, at: usize) -> Op {
+    pub fn op(&self, at: usize) -> u64 {
         self.now.ops[at]
     }
 
@@ -177,7 +178,7 @@ impl Code {
                     Kind::Idle
                 };
             }
-            self.now.ops[at + length] = op;
+            self.now.ops[at + length] = op.bits();
             cost += cycles(next) + u32::from(waits_for_load(before, next));
             length += 1;
             if in_slot || ends_block(next) {

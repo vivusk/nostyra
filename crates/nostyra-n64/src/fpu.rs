@@ -65,16 +65,10 @@ const SUB: u32 = 1;
 const MUL: u32 = 2;
 
 macro_rules! quick_operation {
-    ($name:ident, $float:ty, $read:ident, $write:ident, $ordinary:ident) => {
-        /// Adds, subtracts, multiplies or divides (`OP` 0 to 3).
+    ($name:ident, $any:ident, $float:ty, $read:ident, $write:ident, $ordinary:ident) => {
+        /// Adds, subtracts, multiplies or divides (`OP` 0 to 3), if the host may do that.
         #[inline(always)]
-        pub fn $name<const OP: u32>(
-            &mut self,
-            a: u8,
-            b: u8,
-            c: u8,
-            opcode: u32,
-        ) -> Result<(), Trap> {
+        pub fn $name<const OP: u32>(&mut self, a: u8, b: u8, c: u8, opcode: u32) -> bool {
             let (x, y) = (self.$read(a), self.$read(b));
             if self.quick && $ordinary(x) && $ordinary(y) {
                 let (p, q) = (<$float>::from_bits(x), <$float>::from_bits(y));
@@ -94,10 +88,24 @@ macro_rules! quick_operation {
                         a: x.into(),
                         b: y.into(),
                     });
-                    return Ok(());
+                    return true;
                 }
             }
-            self.slowly(opcode, x.into(), y.into(), c)
+            false
+        }
+
+        #[inline(always)]
+        pub fn $any<const OP: u32>(
+            &mut self,
+            a: u8,
+            b: u8,
+            c: u8,
+            opcode: u32,
+        ) -> Result<(), Trap> {
+            if self.$name::<OP>(a, b, c, opcode) {
+                return Ok(());
+            }
+            self.slowly(opcode, self.$read(a).into(), self.$read(b).into(), c)
         }
     };
 }
@@ -135,8 +143,8 @@ impl Fpu {
         self.halves[at | 1] = (value >> 32) as u32;
     }
 
-    quick_operation!(quick32, f32, read32, write32, is_ordinary32);
-    quick_operation!(quick64, f64, read64, write64, is_ordinary64);
+    quick_operation!(quick32, any32, f32, read32, write32, is_ordinary32);
+    quick_operation!(quick64, any64, f64, read64, write64, is_ordinary64);
 
     #[inline(always)]
     pub fn condition(&self) -> bool {
@@ -182,14 +190,14 @@ impl Fpu {
         let half = |shift: u32| (opcode >> shift & 31) as u8 * 2;
         let (a, b, c) = (half(11), half(16), half(6));
         match (opcode >> 21 & 31, opcode & 0x3F) {
-            (16, 0) => self.quick32::<0>(a, b, c, opcode),
-            (16, 1) => self.quick32::<1>(a, b, c, opcode),
-            (16, 2) => self.quick32::<2>(a, b, c, opcode),
-            (16, 3) => self.quick32::<3>(a, b, c, opcode),
-            (17, 0) => self.quick64::<0>(a, b, c, opcode),
-            (17, 1) => self.quick64::<1>(a, b, c, opcode),
-            (17, 2) => self.quick64::<2>(a, b, c, opcode),
-            (17, 3) => self.quick64::<3>(a, b, c, opcode),
+            (16, 0) => self.any32::<0>(a, b, c, opcode),
+            (16, 1) => self.any32::<1>(a, b, c, opcode),
+            (16, 2) => self.any32::<2>(a, b, c, opcode),
+            (16, 3) => self.any32::<3>(a, b, c, opcode),
+            (17, 0) => self.any64::<0>(a, b, c, opcode),
+            (17, 1) => self.any64::<1>(a, b, c, opcode),
+            (17, 2) => self.any64::<2>(a, b, c, opcode),
+            (17, 3) => self.any64::<3>(a, b, c, opcode),
             _ => self.other(opcode, true),
         }
     }

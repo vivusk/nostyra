@@ -16,6 +16,10 @@ macro_rules! kinds {
         }
 
         impl Kind {
+            /// All of them, by number.
+            pub const ALL: &[Self] =
+                &[$(Self::$other,)* $(Self::$eight, Self::$four, Self::$two, Self::$one,)*];
+
             /// The same operation for as many different lanes of `vt` as the element leaves.
             fn with_element(self, element: u32) -> Self {
                 match (self, element) {

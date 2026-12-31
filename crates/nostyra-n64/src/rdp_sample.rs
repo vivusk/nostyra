@@ -148,11 +148,13 @@ pub fn sample(
             let mix = |shift: u32| -> [u32; 8] {
                 std::array::from_fn(|i| {
                     let part = |texel: u32| texel >> shift & 0x00FF_00FF;
-                    let rest = 32 - a[i] - d[i];
-                    let sum = part(nearest[b][i]) * rest
-                        + part(across[b][i]) * a[i]
-                        + part(down[b][i]) * d[i]
-                        + 0x0010_0010;
+                    // As much of each as its weight says, 32 parts in all. What the
+                    // differences borrow from the upper channel comes back.
+                    let near = part(nearest[b][i]);
+                    let sum = (near << 5)
+                        .wrapping_add(part(across[b][i]).wrapping_sub(near).wrapping_mul(a[i]))
+                        .wrapping_add(part(down[b][i]).wrapping_sub(near).wrapping_mul(d[i]))
+                        .wrapping_add(0x0010_0010);
                     sum >> 5 & 0x00FF_00FF
                 })
             };

@@ -144,3 +144,44 @@ fn a_failed_part_names_its_address() {
         assert_eq!(console.cpu.cop0[cop0::BAD_ADDRESS], 0x0010_0005, "{code:x}");
     }
 }
+
+/// Pages are remembered where the lowest bits of their numbers say: others with the same bits,
+/// and what the TLB said before, must not be taken for them.
+#[test]
+fn remembered_pages_follow_the_tlb() {
+    let mut console = with_program(&[]);
+    for frame in 1..=8 {
+        console.ram.write32(frame << 12, frame * 0x11);
+    }
+    let map = |console: &mut Console, index: u64, page: u64, frames: [u64; 2]| {
+        for (register, value) in [
+            (cop0::INDEX, index),
+            (cop0::ENTRY_HI, page),
+            (cop0::ENTRY_LO0, frames[0] << 6 | 7),
+            (cop0::ENTRY_LO1, frames[1] << 6 | 3),
+        ] {
+            console.write_cop0(register as u8, value, 0);
+        }
+        console.cop0_operation(2, 0);
+    };
+    let load = |console: &mut Console, address: u32| {
+        let place = console.cpu.translate(address, false).unwrap();
+        console.ram.read32(place)
+    };
+    // 32 pages apart.
+    let (first, second) = (0x0040_0000, 0x0042_0000);
+    map(&mut console, 0, first, [1, 2]);
+    map(&mut console, 1, second, [3, 4]);
+    for _ in 0..2 {
+        for (page, frame) in [(first, 1), (second, 3)] {
+            assert_eq!(load(&mut console, page as u32), frame * 0x11);
+            assert_eq!(load(&mut console, page as u32 + 0x1000), (frame + 1) * 0x11);
+            // The second one of each pair cannot be written, though it has just been read.
+            assert!(console.cpu.translate(page as u32, true).is_ok());
+            assert!(console.cpu.translate(page as u32 + 0x1000, true).is_err());
+        }
+    }
+    map(&mut console, 0, first, [5, 6]);
+    assert_eq!(load(&mut console, first as u32), 0x55);
+    assert_eq!(load(&mut console, first as u32 + 0x1000), 0x66);
+}

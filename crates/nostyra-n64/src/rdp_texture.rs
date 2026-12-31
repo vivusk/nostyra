@@ -351,27 +351,32 @@ impl Textures {
 
     /// The 16 bits that copy mode writes for a texel.
     pub fn raw(&self, tile: &Tile, s: usize, t: usize) -> u16 {
+        self.raw_of(tile, self.has_palettes, s, t)
+    }
+
+    #[inline(always)]
+    fn raw_of(&self, tile: &Tile, has_palettes: bool, s: usize, t: usize) -> u16 {
         let line = (tile.address + tile.line * t as u32) as usize * 8;
         let swap = if t & 1 != 0 { 4 } else { 0 };
         let index = match tile.size {
             0 => {
                 let byte = self.memory[((line + s / 2) ^ swap) & (TMEM - 1)];
                 let texel = if s & 1 == 0 { byte >> 4 } else { byte & 15 };
-                if !self.has_palettes {
+                if !has_palettes {
                     return u16::from(texel * 0x11) * 0x101;
                 }
                 tile.palette as usize * 16 + usize::from(texel)
             }
             1 => {
                 let byte = self.memory[((line + s) ^ swap) & (TMEM - 1)];
-                if !self.has_palettes {
+                if !has_palettes {
                     return u16::from(byte) * 0x101;
                 }
                 byte.into()
             }
             _ => {
                 let half = self.half((line + s * 2) ^ swap);
-                if !self.has_palettes {
+                if !has_palettes {
                     return half;
                 }
                 usize::from(half >> 8)
@@ -380,11 +385,12 @@ impl Textures {
         self.half(0x800 + index * 8)
     }
 
-    fn texel(&self, tile: &Tile, s: usize, t: usize) -> u32 {
-        let raw = self.raw(tile, s, t);
+    #[inline(always)]
+    fn texel(&self, tile: &Tile, has_palettes: bool, s: usize, t: usize) -> u32 {
+        let raw = self.raw_of(tile, has_palettes, s, t);
         let grey = |i: u32, a: u32| (i * 0x01_0101) | (a << 24);
         let ia16 = |raw: u16| grey(u32::from(raw >> 8), u32::from(raw & 0xFF));
-        if self.has_palettes {
+        if has_palettes {
             return if self.palettes_are_ia {
                 ia16(raw)
             } else {
@@ -418,6 +424,23 @@ impl Textures {
         }
     }
 
+    /// All colours of a tile. The compiler knows their size, and whether they are numbers in a
+    /// palette: that is not asked for every one.
+    fn fill<const SIZE: u32, const HAS_PALETTES: bool>(
+        &self,
+        tile: &Tile,
+        [width, height]: [usize; 2],
+        texels: &mut Vec<u32>,
+    ) {
+        let tile = Tile {
+            size: SIZE,
+            ..*tile
+        };
+        for t in 0..height {
+            texels.extend((0..width).map(|s| self.texel(&tile, HAS_PALETTES, s, t)));
+        }
+    }
+
     /// The colours of a tile, or `None` if it is too large for that.
     pub fn decoded(&mut self, index: usize) -> Option<&Decoded> {
         let mut tile = self.tiles[index];
@@ -436,9 +459,17 @@ impl Textures {
         if !is_good {
             let mut texels = std::mem::take(&mut self.decoded[index].texels);
             texels.clear();
-            for t in 0..height {
-                texels.extend((0..width).map(|s| self.texel(&tile, s, t)));
-            }
+            let fill = match (tile.size, self.has_palettes) {
+                (0, false) => Self::fill::<0, false>,
+                (0, true) => Self::fill::<0, true>,
+                (1, false) => Self::fill::<1, false>,
+                (1, true) => Self::fill::<1, true>,
+                (2, false) => Self::fill::<2, false>,
+                (2, true) => Self::fill::<2, true>,
+                (_, false) => Self::fill::<3, false>,
+                (_, true) => Self::fill::<3, true>,
+            };
+            fill(self, &tile, [width, height], &mut texels);
             self.decoded[index] = Decoded {
                 tile,
                 generation: self.generation,
@@ -457,7 +488,7 @@ impl Textures {
 
     /// One texel of a tile that is too large to be decoded.
     pub fn single(&self, index: usize, s: usize, t: usize) -> u32 {
-        self.texel(&self.tiles[index], s, t)
+        self.texel(&self.tiles[index], self.has_palettes, s, t)
     }
 }
 
@@ -528,6 +559,43 @@ mod tests {
             let block = load(Textures::load_block, 7 << 24 | 1023 << 12 | step);
             let rows = load(Textures::load_tile, 7 << 24 | 31 << 14 | 31 << 2);
             assert!(block == rows, "format {format}, size {size}");
+        }
+    }
+
+    /// Decoding all of a tile knows its size beforehand, looking up one texel does not.
+    #[test]
+    fn a_decoded_tile_has_the_same_texels_as_one_by_one() {
+        let mut textures = Textures::new();
+        for (at, byte) in textures.memory.iter_mut().enumerate() {
+            *byte = ((at as u32 + 1).wrapping_mul(0x9E37_79B9) >> 24) as u8;
+        }
+        let axis = Axis {
+            mask: 4,
+            ..Axis::default()
+        };
+        for number in 0..5 << 4 {
+            let (format, size) = (number >> 4, number >> 2 & 3);
+            textures.set_palettes(number & 1 != 0, number & 2 != 0);
+            textures.set_tile(
+                0,
+                Tile {
+                    format,
+                    size,
+                    line: 4,
+                    address: 3,
+                    palette: 5,
+                    s: axis,
+                    t: axis,
+                },
+            );
+            let decoded = textures.decoded(0).expect("it is small");
+            let (width, height) = (decoded.width, decoded.height);
+            let all = decoded.texels.clone();
+            assert_eq!(all.len(), width * height);
+            for (at, texel) in all.iter().enumerate() {
+                let single = textures.single(0, at % width, at / width);
+                assert_eq!(*texel, single, "format {format}, size {size}, texel {at}");
+            }
         }
     }
 }

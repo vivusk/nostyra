@@ -3,11 +3,71 @@
 use crate::code::{DATA_MISS, ELSEWHERE, LONGEST_BYTES};
 use crate::console::Console;
 use crate::cpu::{exception, status, Fault};
-use crate::memory::RAM;
-use crate::op::Kind;
+use crate::memory::{mark, RAM};
+use crate::op::{Kind, Op};
 
 /// Bits of a segment-0 address (less 0x80000000) that have to be 0 for a quick access.
 const OUTSIDE: u32 = !(RAM as u32 - 1);
+
+/// Where the block that runs comes from, and where it goes. Its instructions are told by their
+/// places in the decoded code.
+#[derive(Clone, Copy, Default)]
+pub struct Way {
+    /// Its first instruction.
+    start: usize,
+    /// What the address of the instruction at place 0 would be.
+    zero: u32,
+    /// The address where it goes on.
+    pub next: u32,
+    /// The instruction in the slot of a jump.
+    slot: usize,
+}
+
+/// What comes after an instruction.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum After {
+    Next,
+    /// The block is over.
+    End,
+    /// The CPU is somewhere else already.
+    Left,
+    /// The quick way does not know this case. Nothing has been done.
+    Rare,
+}
+
+/// Whether only the long way knows this kind.
+const fn is_rare(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Undecoded
+            | Kind::Idle
+            | Kind::IdleJump
+            | Kind::Trap
+            | Kind::TrapImm
+            | Kind::Raise
+            | Kind::MoveFromCop0
+            | Kind::MoveFromCop0Long
+            | Kind::MoveToCop0
+            | Kind::MoveToCop0Long
+            | Kind::Cop0
+            | Kind::Cache
+            | Kind::LoadLinked
+            | Kind::LoadLinkedDouble
+            | Kind::LoadWordLeft
+            | Kind::LoadWordRight
+            | Kind::LoadDoubleLeft
+            | Kind::LoadDoubleRight
+            | Kind::StoreWordLeft
+            | Kind::StoreWordRight
+            | Kind::StoreDoubleLeft
+            | Kind::StoreDoubleRight
+            | Kind::StoreConditional
+            | Kind::StoreConditionalDouble
+            | Kind::MoveToFpuControl
+            | Kind::Fpu
+            | Kind::Cop2
+    )
+}
 
 impl Console {
     /// Runs until the next event.
@@ -46,6 +106,22 @@ impl Console {
     /// Gets the block at an address that is mapped, not cached or not in RAM.
     #[inline(never)]
     fn find_block(&mut self, start: u32) -> Option<(usize, u16)> {
+        // Nearly always it is on a mapped page and known already.
+        if let (0, Ok(physical)) = (start & 3, self.cpu.translate(start, false)) {
+            if crate::cpu::is_ram(physical) && start >> 29 != 5 {
+                let at = physical as usize >> 2;
+                let block = self.code.block(at);
+                if block != 0 {
+                    self.clock += self.caches.fetch(physical, u32::from(block & 63) * 4);
+                    return Some((at, block));
+                }
+            }
+        }
+        self.put_block_together(start)
+    }
+
+    #[inline(never)]
+    fn put_block_together(&mut self, start: u32) -> Option<(usize, u16)> {
         let mut opcodes = [0; 34];
         // The time when each of them had arrived.
         let mut times = [0; 34];
@@ -111,16 +187,49 @@ impl Console {
 
     #[inline(always)]
     fn run_block(&mut self, start: u32, at: usize, length: u32) {
-        let mut next = start.wrapping_add(length * 4);
-        // The instruction in the slot of a jump.
-        let mut slot = u32::MAX;
-        let mut i = 0;
-        while i < length {
-            let op = self.code.op(at + i as usize);
+        let end = at + length as usize;
+        self.way = Way {
+            start: at,
+            zero: start.wrapping_sub(at as u32 * 4),
+            next: start.wrapping_add(length * 4),
+            slot: usize::MAX,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::chain::run(self, at, end);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut at = at;
+            while at < end {
+                let op = self.code.op(at);
+                let kind = Kind::new(op as u8);
+                match self.one::<false>(kind, Op::from_bits(kind, op), at) {
+                    After::Next => at += 1,
+                    After::End => break,
+                    After::Left | After::Rare => return,
+                }
+            }
+            self.cpu.pc = self.way.next;
+        }
+    }
+
+    /// Runs an instruction of this kind, which is at this place of the decoded code. With
+    /// `QUICK` it leaves alone what is rare and needs functions of its own.
+    #[inline(always)]
+    pub(crate) fn one<const QUICK: bool>(&mut self, kind: Kind, op: Op, at: usize) -> After {
+        {
+            if QUICK && is_rare(kind) {
+                return After::Rare;
+            }
+            // Its address.
+            macro_rules! here {
+                () => {
+                    self.way.zero.wrapping_add(at as u32 * 4)
+                };
+            }
             // The time of this instruction, near enough.
             macro_rules! now {
                 () => {
-                    self.clock + u64::from(i)
+                    self.clock + (at - self.way.start) as u64
                 };
             }
             macro_rules! a {
@@ -153,9 +262,9 @@ impl Console {
             }
             macro_rules! branch {
                 ($condition:expr) => {{
-                    slot = i + 1;
+                    self.way.slot = at + 1;
                     if $condition {
-                        next = start.wrapping_add(i * 4).wrapping_add(op.imm);
+                        self.way.next = here!().wrapping_add(op.imm);
                     }
                 }};
             }
@@ -163,24 +272,29 @@ impl Console {
             macro_rules! branch_likely {
                 ($condition:expr) => {{
                     if $condition {
-                        slot = i + 1;
-                        next = start.wrapping_add(i * 4).wrapping_add(op.imm);
+                        self.way.slot = at + 1;
+                        self.way.next = here!().wrapping_add(op.imm);
                     } else {
-                        i = length;
+                        return After::End;
                     }
                 }};
             }
             macro_rules! link {
                 () => {
                     if op.c == 31 {
-                        self.cpu.r[31] = start.wrapping_add(i * 4 + 8) as i32 as u64;
+                        self.cpu.r[31] = here!().wrapping_add(8) as i32 as u64;
                     }
                 };
             }
             macro_rules! fault {
                 ($code:expr) => {{
                     let code = $code;
-                    return self.raise(code, start.wrapping_add(i * 4), slot == i);
+                    if !QUICK {
+                        self.raise(code, here!(), self.way.slot == at);
+                        return After::Left;
+                    }
+                    let _: u32 = code;
+                    return After::Rare;
                 }};
             }
             macro_rules! load {
@@ -188,11 +302,18 @@ impl Console {
                     let address = (a!() as u32).wrapping_add(op.imm);
                     let offset = address.wrapping_sub(0x8000_0000);
                     if offset & (OUTSIDE | ($size - 1)) == 0 {
+                        if QUICK && self.ram.marks_at(offset) & mark::AWAY != 0 {
+                            return After::Rare;
+                        }
                         if !self.caches.has(offset) {
                             self.clock += DATA_MISS;
                         }
-                        self.before_read(offset);
+                        if !QUICK {
+                            self.before_read(offset);
+                        }
                         self.ram.$read(offset).into()
+                    } else if QUICK {
+                        return After::Rare;
                     } else {
                         match self.load_slowly(address, $size, now!()) {
                             Ok(value) => value,
@@ -207,11 +328,18 @@ impl Console {
                     let value: u64 = $value;
                     let offset = address.wrapping_sub(0x8000_0000);
                     if offset & (OUTSIDE | ($size - 1)) == 0 {
+                        if QUICK && self.ram.marks_at(offset) != 0 {
+                            return After::Rare;
+                        }
                         if !self.caches.has(offset) {
                             self.clock += DATA_MISS;
                         }
-                        self.before_write(offset);
+                        if !QUICK {
+                            self.before_write(offset);
+                        }
                         self.ram.$write(offset, value as $kind);
+                    } else if QUICK {
+                        return After::Rare;
                     } else if let Err(code) = self.store_slowly(address, $size, value, now!()) {
                         fault!(code);
                     }
@@ -225,12 +353,16 @@ impl Console {
                 };
             }
             macro_rules! arithmetic {
-                ($quick:ident, $operation:literal) => {{
+                ($quick:ident, $any:ident, $operation:literal) => {{
                     need_fpu!();
-                    if self
+                    if QUICK {
+                        if !self.cpu.fpu.$quick::<$operation>(op.a, op.b, op.c, op.imm) {
+                            return After::Rare;
+                        }
+                    } else if self
                         .cpu
                         .fpu
-                        .$quick::<$operation>(op.a, op.b, op.c, op.imm)
+                        .$any::<$operation>(op.a, op.b, op.c, op.imm)
                         .is_err()
                     {
                         fault!(exception::FPU);
@@ -246,15 +378,15 @@ impl Console {
                 };
             }
 
-            match op.kind {
+            match kind {
                 Kind::Undecoded => {
                     // Written over by this very block: go on with what is there now.
-                    self.cpu.pc = start.wrapping_add(i * 4);
-                    if slot == i {
+                    self.cpu.pc = here!();
+                    if self.way.slot == at {
                         // The jump again, with its new slot.
                         self.cpu.pc = self.cpu.pc.wrapping_sub(4);
                     }
-                    return;
+                    return After::Left;
                 }
                 Kind::Nop => {}
                 Kind::Set => set!(imm64!()),
@@ -350,18 +482,18 @@ impl Console {
                 Kind::MoveToHi => self.cpu.hi = a!(),
                 Kind::MoveToLo => self.cpu.lo = a!(),
                 Kind::Jump | Kind::JumpLink => {
-                    slot = i + 1;
-                    next = start.wrapping_add(i * 4 + 4) & 0xF000_0000 | op.imm;
+                    self.way.slot = at + 1;
+                    self.way.next = here!().wrapping_add(4) & 0xF000_0000 | op.imm;
                     link!();
                 }
                 Kind::JumpRegister => {
-                    slot = i + 1;
-                    next = a!() as u32;
+                    self.way.slot = at + 1;
+                    self.way.next = a!() as u32;
                 }
                 Kind::JumpRegisterLink => {
-                    slot = i + 1;
-                    next = a!() as u32;
-                    set32!(start.wrapping_add(i * 4 + 8));
+                    self.way.slot = at + 1;
+                    self.way.next = a!() as u32;
+                    set32!(here!().wrapping_add(8));
                 }
                 Kind::BranchEqual => branch!(a!() == b!()),
                 Kind::BranchNotEqual => branch!(a!() != b!()),
@@ -399,15 +531,16 @@ impl Console {
                     }
                 }
                 Kind::Idle | Kind::IdleJump => {
-                    slot = i + 1;
-                    let here = start.wrapping_add(i * 4);
-                    next = if op.kind == Kind::Idle {
+                    self.way.slot = at + 1;
+                    let here = here!();
+                    self.way.next = if kind == Kind::Idle {
                         here
                     } else {
                         here.wrapping_add(4) & 0xF000_0000 | op.imm
                     };
                     // On the way to the loop, it is a jump like any other.
-                    if i == 0 && next == start && self.next_event != u64::MAX {
+                    if at == self.way.start && self.way.next == here && self.next_event != u64::MAX
+                    {
                         let until = self.clock.max(self.next_event);
                         self.profile.count_idle(until - self.clock);
                         self.clock = until;
@@ -415,11 +548,7 @@ impl Console {
                 }
                 Kind::Trap | Kind::TrapImm => {
                     let x = a!();
-                    let y = if op.kind == Kind::Trap {
-                        b!()
-                    } else {
-                        imm64!()
-                    };
+                    let y = if kind == Kind::Trap { b!() } else { imm64!() };
                     let holds = match op.c {
                         0 => x as i64 >= y as i64,
                         1 => x >= y,
@@ -445,7 +574,7 @@ impl Console {
                 Kind::MoveToCop0Long => self.write_cop0(op.a, b!(), now!()),
                 Kind::Cop0 => {
                     if let Some(target) = self.cop0_operation(op.imm, now!()) {
-                        next = target;
+                        self.way.next = target;
                     }
                 }
                 Kind::Cache => {
@@ -501,7 +630,7 @@ impl Console {
                 | Kind::LoadDoubleLeft
                 | Kind::LoadDoubleRight => {
                     let address = (a!() as u32).wrapping_add(op.imm);
-                    match self.load_part(op.kind, address, b!(), now!()) {
+                    match self.load_part(kind, address, b!(), now!()) {
                         Ok(value) => set!(value),
                         Err(code) => {
                             self.note_bad_address(address, code);
@@ -518,7 +647,7 @@ impl Console {
                 | Kind::StoreDoubleLeft
                 | Kind::StoreDoubleRight => {
                     let address = (a!() as u32).wrapping_add(op.imm);
-                    if let Err(code) = self.store_part(op.kind, address, b!(), now!()) {
+                    if let Err(code) = self.store_part(kind, address, b!(), now!()) {
                         self.note_bad_address(address, code);
                         fault!(code);
                     }
@@ -589,14 +718,14 @@ impl Console {
                         fault!(exception::FPU);
                     }
                 }
-                Kind::AddS => arithmetic!(quick32, 0),
-                Kind::SubS => arithmetic!(quick32, 1),
-                Kind::MulS => arithmetic!(quick32, 2),
-                Kind::DivS => arithmetic!(quick32, 3),
-                Kind::AddD => arithmetic!(quick64, 0),
-                Kind::SubD => arithmetic!(quick64, 1),
-                Kind::MulD => arithmetic!(quick64, 2),
-                Kind::DivD => arithmetic!(quick64, 3),
+                Kind::AddS => arithmetic!(quick32, any32, 0),
+                Kind::SubS => arithmetic!(quick32, any32, 1),
+                Kind::MulS => arithmetic!(quick32, any32, 2),
+                Kind::DivS => arithmetic!(quick32, any32, 3),
+                Kind::AddD => arithmetic!(quick64, any64, 0),
+                Kind::SubD => arithmetic!(quick64, any64, 1),
+                Kind::MulD => arithmetic!(quick64, any64, 2),
+                Kind::DivD => arithmetic!(quick64, any64, 3),
                 Kind::MoveS => {
                     need_fpu!();
                     let value = self.cpu.fpu.read32(op.a);
@@ -626,9 +755,8 @@ impl Console {
                     }
                 }
             }
-            i += 1;
         }
-        self.cpu.pc = next;
+        After::Next
     }
 
     #[inline(never)]
