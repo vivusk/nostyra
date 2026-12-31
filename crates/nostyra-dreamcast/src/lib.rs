@@ -1,7 +1,8 @@
 //! Nostyra's own Dreamcast core, written from hardware documents.
 //!
-//! The processor runs decoded instructions without a compiler, and pictures are drawn by the
-//! computer's processor, so that it works the same on every platform.
+//! Its processor's programs are translated where the computer allows that, and interpreted
+//! elsewhere, with the same results bit for bit. Pictures are drawn by the computer's processor,
+//! so that they are the same on every platform.
 
 #![deny(unsafe_code)]
 
@@ -32,6 +33,7 @@ mod fog;
 mod fpu;
 mod gdrom;
 mod halves;
+pub mod jit;
 #[cfg(test)]
 mod layer_tests;
 mod libretro_core;

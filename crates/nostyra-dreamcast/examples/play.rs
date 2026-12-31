@@ -4,7 +4,8 @@
 //! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`;
 //! `stick:<right>,<down>` leaves the stick there, in percent;
 //! `card:<file>` writes the memory card, `putcard:<file>` reads it;
-//! `nowait` runs all rounds of loops that only wait;
+//! `nowait` runs all rounds of loops that only wait; `interpret` translates nothing, `work`
+//! says how much was translated;
 //! `sound:<file>` writes what was heard since the last one as a WAV file.
 
 #[path = "../tests/random/mod.rs"]
@@ -105,6 +106,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             "putcard" => console.bus.maple.cards[0]
                 .data
                 .copy_from_slice(&fs::read(value)?),
+            "interpret" => console.jit.is_off = true,
+            #[cfg(not(target_os = "ios"))]
+            "work" => println!("{:?}", console.jit.work()),
             "nowait" => console.bus.watch.is_off = true,
             "messages" => console.bus.messages.is_on = true,
             "stick" => {

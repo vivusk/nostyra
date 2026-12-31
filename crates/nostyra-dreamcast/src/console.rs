@@ -7,10 +7,10 @@ use crate::bios;
 use crate::bus::{Bus, Event, NEVER};
 use crate::cpu::Cpu;
 use crate::disc::Discs;
+use crate::jit::Jit;
 use crate::memory::MemoryBox;
 use crate::output::{show, shown_areas, Picture};
 use crate::profile::Unit;
-use crate::run::run;
 
 /// More than fits into memory, with everything for a debugger.
 const LARGEST_PROGRAM: u64 = 64 << 20;
@@ -19,6 +19,7 @@ pub struct Console {
     pub cpu: Cpu,
     pub memory: MemoryBox,
     pub bus: Bus,
+    pub jit: Jit,
     /// Half cycles of the SH-4 since the start.
     pub clock: u64,
     pub picture: Picture,
@@ -75,6 +76,7 @@ impl Console {
             cpu: Cpu::new(),
             memory: MemoryBox::new(),
             bus: Bus::new(),
+            jit: Jit::default(),
             clock: 0,
             picture: Picture::default(),
             audio: Vec::new(),
@@ -168,12 +170,7 @@ impl Console {
             if self.cpu.sleeps {
                 self.clock = self.clock.max(self.bus.next_event);
             } else {
-                run(
-                    &mut self.cpu,
-                    self.memory.parts(),
-                    &mut self.bus,
-                    &mut self.clock,
-                );
+                self.run();
             }
         }
         self.bus.now = self.clock;

@@ -160,6 +160,10 @@ pub fn run(cpu: &mut Cpu, memory: Memory<'_>, bus: &mut Bus, clock: &mut u64) {
                 let from = at;
                 let start = Start { from, target, time };
                 time = wait::look(cpu, t, around.memory.again(), around.bus, start);
+                let watch = &around.bus.watch;
+                if watch.is_only_look && time < watch.look_at {
+                    leave!(address!(target & (OPS - 1)));
+                }
             }
             jump_near!(target);
         }};

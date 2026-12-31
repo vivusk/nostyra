@@ -67,6 +67,11 @@ pub struct Cpu {
     pub queues: [u32; 16],
     /// An exception that the instruction which has just run asks for; 0 for none.
     pub fault: u32,
+    /// For translated code, see `jit`: what is left of the time until it has to come back, how
+    /// the computer rounds meanwhile, and where a jump goes behind its slot.
+    pub slice: i32,
+    pub rounding: u32,
+    pub goal: u32,
 }
 
 state_fields!(Cpu: r, other_bank, f, t, sr, ssr, spc, sgr, gbr, vbr, dbr, mach, macl, pr,
@@ -98,6 +103,9 @@ impl Cpu {
             tra: 0,
             queues: [0; 16],
             fault: 0,
+            slice: 0,
+            rounding: 0,
+            goal: 0,
         }
     }
 

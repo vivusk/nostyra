@@ -20,6 +20,7 @@ profile = []
 content-file-source.workspace = true
 disc-image.workspace = true
 nostyra-core-kit.workspace = true
+nostyra-jit-kit.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

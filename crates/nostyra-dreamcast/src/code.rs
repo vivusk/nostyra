@@ -20,6 +20,38 @@ pub const PAGE: usize = 0x800;
 /// Bytes that share a mark.
 pub const PIECE: usize = 64;
 pub const PIECES: usize = RAM / PIECE;
+/// Marks of a piece: something in it is decoded, or translated.
+const DECODED: u8 = 1;
+const TRANSLATED: u8 = 2;
+
+/// What of main memory was translated, and what of that may be something else now.
+#[derive(Default)]
+pub struct Covered {
+    /// A bit for each instruction, in main memory's order; nothing as long as nothing is
+    /// translated.
+    bits: Vec<u64>,
+    /// The first and the last instruction of each stretch that was written.
+    pub suspects: Vec<(u32, u32)>,
+    /// All of memory was written.
+    pub is_all_new: bool,
+}
+
+impl Covered {
+    pub fn is_suspect(&self) -> bool {
+        self.is_all_new || !self.suspects.is_empty()
+    }
+
+    /// Something was written there.
+    fn write(&mut self, first: usize, last: usize) {
+        let is_covered = |at: usize| {
+            let bits = self.bits.get(at / 64).copied().unwrap_or(0);
+            bits >> (at % 64) & 1 != 0
+        };
+        if (first..=last).any(is_covered) {
+            self.suspects.push((first as u32, last as u32));
+        }
+    }
+}
 
 /// Puts one instruction in the place of each ROTCL that begins a row of division steps. The
 /// others stay, for whoever jumps right to them. The time is that of all of them, as before.
@@ -70,14 +102,14 @@ impl Memory<'_> {
                 op = Op::new(kind::PageEnd, 0, 0, 0);
             }
             self.ops[end] = op.0 | u64::from(costs) << REST_AT;
-            self.marks[end * 2 / PIECE] = 1;
+            self.marks[end * 2 / PIECE] |= DECODED;
             end += 1;
             if stops || is_last {
                 break;
             }
         }
         // The slot of the last one belongs to it, too.
-        self.marks[end % OPS * 2 / PIECE] = 1;
+        self.marks[end % OPS * 2 / PIECE] |= DECODED;
         let mut rest = 0;
         for op in self.ops[at..end].iter_mut().rev() {
             // What follows may be known from an earlier run. It gets the same number again.
@@ -94,6 +126,7 @@ impl Memory<'_> {
         // The instruction before may have the first one in its slot.
         let first = (place / 2).saturating_sub(1);
         let last = ((place + size - 1) / 2).min(OPS - 1);
+        self.covered.write(place / 2, last);
         if self.ops[first..=last].iter().all(|&op| op == 0) {
             return false;
         }
@@ -112,15 +145,37 @@ impl Memory<'_> {
         for piece in place / PIECE..(place + size).div_ceil(PIECE) {
             if self.marks[piece] != 0 {
                 has_changed |= self.forget(piece * PIECE, PIECE);
-                self.marks[piece] = 0;
+                self.marks[piece] &= TRANSLATED;
             }
         }
         has_changed
     }
 
+    /// Instruction `at` is translated: whoever writes there has to say so.
+    #[cfg(translates)]
+    pub fn cover(&mut self, at: usize) {
+        let bits = &mut self.covered.bits;
+        if bits.is_empty() {
+            *bits = vec![0; OPS / 64];
+        }
+        bits[at / 64] |= 1 << (at % 64);
+        self.marks[at * 2 / PIECE] |= TRANSLATED;
+    }
+
+    /// Nothing is translated any more.
+    #[cfg(translates)]
+    pub fn uncover_everything(&mut self) {
+        self.covered.bits.fill(0);
+        for mark in self.marks.iter_mut() {
+            *mark &= DECODED;
+        }
+    }
+
     pub fn forget_everything(&mut self) {
         for piece in 0..PIECES {
-            if std::mem::take(&mut self.marks[piece]) != 0 {
+            let mark = &mut self.marks[piece];
+            self.covered.is_all_new |= *mark & TRANSLATED != 0;
+            if std::mem::replace(mark, *mark & TRANSLATED) & DECODED != 0 {
                 self.ops[piece * PIECE / 2..][..PIECE / 2].fill(0);
             }
         }

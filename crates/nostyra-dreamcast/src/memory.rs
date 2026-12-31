@@ -1,6 +1,6 @@
 //! Main memory, and what is decoded of it.
 
-use crate::code::PIECES;
+use crate::code::{Covered, PIECES};
 
 pub const RAM: usize = 16 << 20;
 /// Instructions that fit into it.
@@ -21,6 +21,7 @@ pub struct MemoryBox {
     pub ram: Box<[u8; RAM]>,
     pub ops: Box<[u64; OPS]>,
     pub marks: Box<[u8; PIECES]>,
+    pub covered: Covered,
 }
 
 impl MemoryBox {
@@ -29,6 +30,7 @@ impl MemoryBox {
             ram: zeroed!(u8, RAM),
             ops: zeroed!(u64, OPS),
             marks: zeroed!(u8, PIECES),
+            covered: Covered::default(),
         }
     }
 
@@ -37,6 +39,7 @@ impl MemoryBox {
             ram: &mut self.ram,
             ops: &mut self.ops,
             marks: &mut self.marks,
+            covered: &mut self.covered,
         }
     }
 }
@@ -47,6 +50,7 @@ pub struct Memory<'a> {
     pub ram: &'a mut [u8; RAM],
     pub ops: &'a mut [u64; OPS],
     pub marks: &'a mut [u8; PIECES],
+    pub covered: &'a mut Covered,
 }
 
 impl Memory<'_> {
@@ -55,6 +59,7 @@ impl Memory<'_> {
             ram: self.ram,
             ops: self.ops,
             marks: self.marks,
+            covered: self.covered,
         }
     }
 

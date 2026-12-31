@@ -14,6 +14,9 @@ use crate::walk::{value_mut, values, Assumed, Start, Stop, Walk, VALUES};
 const LONGEST: u64 = 40_000;
 /// Time without looking after a loop that was none.
 const PAUSES: std::ops::RangeInclusive<u64> = 10_000..=320_000;
+/// Where translated code runs, the interpreter that looks for loops is the slow way: it gets a
+/// small part of the time. So it finds short rounds soon, and long ones after some pauses.
+const PAUSES_PER_LOOK: u64 = 16;
 /// The same for each instruction that was looked at in vain, so that all this takes only a small
 /// part of a computer's time.
 const PAUSE_PER_INSTRUCTION: u64 = 400;
@@ -35,6 +38,8 @@ pub struct Watch {
     /// Jumps back are looked at from this time on.
     pub look_at: u64,
     pub is_off: bool,
+    /// The main loop runs only to look: it leaves as soon as that is done.
+    pub is_only_look: bool,
     pause: u64,
     anchor: Option<Anchor>,
     /// Instructions that were looked at for the present anchor.
@@ -46,6 +51,7 @@ impl Watch {
         Self {
             look_at: 0,
             is_off: false,
+            is_only_look: false,
             pause: *PAUSES.start(),
             anchor: None,
             spent: 0,
@@ -57,6 +63,25 @@ impl Watch {
         (self.look_at, self.pause, self.anchor) = (0, *PAUSES.start(), None);
     }
 
+    /// The longest round that is looked for now.
+    fn longest(&self) -> u64 {
+        if self.is_only_look {
+            (self.pause / PAUSES_PER_LOOK).min(LONGEST)
+        } else {
+            LONGEST
+        }
+    }
+
+    /// A loop has waited, and may do so again soon.
+    fn succeed(&mut self, period: u64) {
+        self.anchor = None;
+        self.pause = *PAUSES.start();
+        if self.is_only_look {
+            let enough = 2 * period * PAUSES_PER_LOOK;
+            self.pause = self.pause.max(enough);
+        }
+    }
+
     fn give_up(&mut self, time: u64) {
         self.anchor = None;
         self.look_at = if self.is_off {
@@ -64,7 +89,12 @@ impl Watch {
         } else {
             time + self.pause
         };
-        self.pause = (2 * self.pause).min(*PAUSES.end());
+        let longest = if self.is_only_look {
+            LONGEST * PAUSES_PER_LOOK
+        } else {
+            *PAUSES.end()
+        };
+        self.pause = (2 * self.pause).min(longest);
     }
 }
 
@@ -74,6 +104,7 @@ impl Watch {
 pub fn look(cpu: &mut Cpu, t: u32, mut memory: Memory<'_>, bus: &mut Bus, start: Start) -> u64 {
     let time = start.time;
     let watch = &mut bus.watch;
+    let longest = watch.longest();
     let Some(anchor) = &mut watch.anchor else {
         if watch.is_off {
             watch.look_at = u64::MAX;
@@ -88,7 +119,7 @@ pub fn look(cpu: &mut Cpu, t: u32, mut memory: Memory<'_>, bus: &mut Bus, start:
         return time;
     };
     let period = time.wrapping_sub(anchor.time);
-    if !(1..=LONGEST).contains(&period) {
+    if !(1..=longest).contains(&period) {
         watch.give_up(time);
         return time;
     }
@@ -113,8 +144,7 @@ pub fn look(cpu: &mut Cpu, t: u32, mut memory: Memory<'_>, bus: &mut Bus, start:
         Some((rounds, period, assumed)) => {
             go_on(cpu, &mut memory, &assumed, rounds);
             bus.count_waiting(rounds * period);
-            bus.watch.pause = *PAUSES.start();
-            bus.watch.anchor = None;
+            bus.watch.succeed(period);
             time + rounds * period
         }
         None => {

@@ -4263,6 +4263,7 @@ dependencies = [
  "disc-image",
  "flate2",
  "nostyra-core-kit",
+ "nostyra-jit-kit",
 ]
 
 [[package]]
