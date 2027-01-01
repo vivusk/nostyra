@@ -68,7 +68,10 @@ class SharedCoreStateTest {
                 val state = File(save, "slot0.state")
                 val header = JSONObject(json.readText())
                 assertEquals("Snes9x", header.getString("core_name"))
-                assertEquals(state.length(), header.getLong("state_len"))
+                // The file is packed: behind its magic stands the length of the core's bytes.
+                val packed = ByteBuffer.wrap(state.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                assertEquals("NSTATEZ\u0001", String(packed.array(), 0, 8, Charsets.US_ASCII))
+                assertEquals(packed.getLong(8), header.getLong("state_len"))
                 assertEquals(0x201, GameSession.nativeState(0, true))
                 json.writeText(header.put("core_version", "older").toString())
                 assertEquals(0x201, GameSession.nativeState(0, true))
