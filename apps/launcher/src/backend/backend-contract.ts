@@ -67,6 +67,8 @@ export interface Backend {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   /** Subscribes to a backend event; resolves to the unsubscribe function. */
   listen<T>(event: string, handler: (event: BackendEvent<T>) => void): Promise<Unlisten>;
+  /** Android's Back button; while something listens, Back does nothing else. */
+  onBackButton(handler: () => void): Promise<Unlisten>;
   /** Folder / file picker. Returns opaque refs the commands accept (desktop: paths). */
   open(options: OpenDialogOptions): Promise<string | string[] | null>;
   /** Image URL of a backend asset ref (cover, hero, state thumbnail…), usable in

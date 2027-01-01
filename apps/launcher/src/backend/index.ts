@@ -25,6 +25,10 @@ export function listen<T>(event: string, handler: (event: BackendEvent<T>) => vo
   return active.listen<T>(event, handler);
 }
 
+export function onBackButton(handler: () => void): Promise<Unlisten> {
+  return active.onBackButton(handler);
+}
+
 export function open(options: OpenDialogOptions): Promise<string | string[] | null> {
   return active.open(options);
 }

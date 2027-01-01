@@ -27,6 +27,8 @@ export const systemCommands = {
   getSystems: () => invoke<SystemView[]>("get_systems"),
   /** Phones and tablets: opens the editor of the system's touch controls over the launcher. */
   editMobileControls: (systemId: string) => invoke<void>("edit_mobile_controls", { systemId }),
+  /** Android: puts the app in the background, as Back does on the first page of an app. */
+  leaveAndroidApp: () => invoke<void>("leave_android_app"),
   getLibrarySystems: () => invoke<LibrarySystem[]>("get_library_systems"),
 };
 

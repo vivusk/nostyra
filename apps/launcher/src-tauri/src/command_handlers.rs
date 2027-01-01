@@ -22,6 +22,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
     tauri::generate_handler![
         crate::android_licence_texts::list_android_licences,
         crate::android_licence_texts::read_android_licence,
+        crate::android_leave_app::leave_android_app,
         crate::android_rom_tree::pick_mobile_rom_tree,
         crate::mobile_controls_editor::edit_mobile_controls,
         sync_tree::pick_mobile_sync_tree,

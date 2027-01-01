@@ -60,6 +60,8 @@ const backend: Backend = {
     cloudSaves: hasCloudSaves,
     netplay: false,
   },
+  // The browser has its own Back.
+  onBackButton: async () => () => {},
   invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
     const handler = commands[command];
     if (!handler) throw commandError("unknown_command", `web edition has no command ${command}`);

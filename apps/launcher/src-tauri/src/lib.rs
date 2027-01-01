@@ -21,6 +21,7 @@ mod android_drive_auth;
 #[allow(unsafe_code)]
 mod android_game_session_jni;
 #[cfg_attr(target_os = "ios", path = "ios_licence_texts.rs")]
+mod android_leave_app;
 mod android_licence_texts;
 mod android_rom_tree;
 mod android_sync_tree;

@@ -21,6 +21,7 @@ import { useLibrarySystems } from "./hooks/use-system-queries";
 import { rootPageOf, useNavigation } from "./navigation/navigation-context";
 import { NavigationProvider } from "./navigation/navigation-provider";
 import { DEFAULT_LIBRARY_VIEW, type RootPage, type Route } from "./navigation/route-types";
+import { useAndroidBack } from "./navigation/use-android-back";
 import { useBackNavigationKeys } from "./navigation/use-back-navigation-keys";
 import { FirstRunSetupPage } from "./pages/first-run-setup-page";
 import { GameDetailPage } from "./pages/game-detail-page";
@@ -64,14 +65,14 @@ export function AppShell() {
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>
       <ResumeFlowProvider>
-        <ShellLayout mobile={mobile} />
+        <ShellLayout mobile={mobile} android={setup.android === true} />
         <BiosRequiredDialog />
       </ResumeFlowProvider>
     </NavigationProvider>
   );
 }
 
-function ShellLayout({ mobile }: { mobile: boolean }) {
+function ShellLayout({ mobile, android }: { mobile: boolean; android: boolean }) {
   const { route, navigate, scrollRef, library, updateLibrary } = useNavigation();
   const { data: summary } = useLibrarySummary();
   const { data: systems = [] } = useLibrarySystems();
@@ -89,6 +90,7 @@ function ShellLayout({ mobile }: { mobile: boolean }) {
     navigate({ page });
   };
   useBackNavigationKeys();
+  useAndroidBack(android);
 
   // New page starts at the top; the Library restores its own offset.
   useLayoutEffect(() => {

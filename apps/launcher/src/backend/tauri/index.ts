@@ -1,4 +1,5 @@
 // Desktop backend: the Tauri APIs the launcher always used, unchanged behaviour.
+import { onBackButtonPress } from "@tauri-apps/api/app";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -26,6 +27,10 @@ const backend: Backend = {
   },
   invoke: (command, args) => invoke(command, args),
   listen: (event, handler) => listen(event, handler),
+  onBackButton: async (handler) => {
+    const listener = await onBackButtonPress(handler);
+    return () => void listener.unregister();
+  },
   open: (options) => open(options),
   // Cached files are backend-provided absolute paths (never user input), served by
   // Tauri's asset protocol; `version` busts the WebView cache on rewrite.

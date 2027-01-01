@@ -4,6 +4,9 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(android): Back goes one step at a time: it closes an open menu or window, returns to the page before, then to Home, and only leaves the app from there. Before, it left the app from every page.
+- test(android): the shared save state test reads the length of the state from the packed file.
+- build(android): versionCode 5 for the Play upload of 0.8.0.
 
 ## 2026-12-29 — v0.8.0
 - Release v0.8.0 (`docs/release-notes-v0.8.0.md`).

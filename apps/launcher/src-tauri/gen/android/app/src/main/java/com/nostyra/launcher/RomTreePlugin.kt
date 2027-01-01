@@ -221,6 +221,12 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (error: Exception) { invoke.reject("Could not open the controls") }
     }
 
+    @Command
+    fun leaveApp(invoke: Invoke) {
+        activity.moveTaskToBack(true)
+        invoke.resolve()
+    }
+
     /** A fresh path in the staging folder, which is emptied when the app starts. */
     private fun stagingPath(): File {
         val folder = File(activity.cacheDir, "rom-staging")
