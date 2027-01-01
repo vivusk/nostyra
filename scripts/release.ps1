@@ -1,8 +1,5 @@
 # Creates a release on `main` from the current `dev` tree (one commit per release).
 #
-# Usual path: GitHub Actions → Release (.github/workflows/release.yml) does the same
-# commit + tag and also builds and publishes. This script is the local fallback.
-#
 # Branch model: daily work happens on `dev`. A release is a single
 # commit on `main` whose tree is exactly dev's tree at that moment, with the
 # previous release as its parent (the first release has no parent). Built with

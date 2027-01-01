@@ -6,8 +6,9 @@
 
 ## Release
 1. On `dev`: bump the version in `Cargo.toml` (`[workspace.package]`), `apps/launcher/src-tauri/tauri.conf.json` and `apps/launcher/package.json`; for a new Google Play upload also raise `bundle.android.versionCode` in `apps/launcher/src-tauri/tauri.android.conf.json` by 1 (the iOS build number needs no edit: Xcode picks the next free one on export); write `docs/release-notes-v<version>.md`; commit and push `dev`.
-2. GitHub → Actions → **Release** → Run workflow → version + headline (`.github/workflows/release.yml`). It commits `dev`'s tree on `main`, tags it, builds the Windows portable zip, the Windows installer and the signed + notarized macOS DMG, and creates the GitHub Release with all three attached. With the `ANDROID_UPLOAD_*` secrets set it also builds the signed Play AAB as the run's `android` artifact (uploaded to Play Console by hand).
-3. Local fallback: `scripts/release.ps1` + `scripts/build-portable.ps1`, then `scripts/build-installer.ps1` (Windows), `scripts/release-macos.sh` (macOS), `scripts/build-android-release.sh` (Google Play AAB), `scripts/build-ios-release.sh` (App Store IPA, uploaded by hand).
+2. Build every platform from `dev` and test by hand, Windows first. Then `scripts/release.ps1 <version>` (Windows) commits `dev`'s tree on `main` and tags it, locally.
+3. Build the release on your own machines: `scripts/build-portable.ps1`, then `scripts/build-installer.ps1` (Windows), `scripts/release-macos.sh` (macOS), `scripts/build-android-release.sh` (Google Play AAB), `scripts/build-ios-release.sh` (App Store IPA). GitHub Actions builds no release.
+4. Push `main` and the tag, and create the GitHub Release with the Windows zip, the Windows installer and the macOS DMG. Upload the AAB and the IPA by hand.
 
 ## Free forever
 

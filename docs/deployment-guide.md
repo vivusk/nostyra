@@ -58,10 +58,7 @@ so native crashes and ANRs show function names. The script needs `cargo-about` 0
 script stops when one is missing in the APK or AAB. The manual equivalent is the upload keystore plus
 `npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
 source tag with the core notices, patches and build instructions for that bundle.
-The **Release** workflow builds the same bundle as its `android` artifact
-(`Nostyra-<version>-android-arm64.aab`) when the `ANDROID_UPLOAD_KEYSTORE_BASE64`,
-`ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` and
-`ANDROID_UPLOAD_KEY_PASSWORD` secrets are set; upload it in Play Console by hand.
+Upload the AAB in Play Console by hand.
 Play App Signing re-signs the app with Google's key, so Drive sign-in on a Play
 install needs its own Android OAuth client with the SHA-1 of the **app signing**
 key (Play Console → Test and release → App integrity), not the upload key.
@@ -392,8 +389,7 @@ Google Drive reports unavailable while Local folder sync remains usable. The rel
 
 #### iOS release (local build, manual upload)
 
-iOS is **never** built on GitHub Actions (`.github/workflows/release.yml` and `.github/workflows/ci.yml`
-do not include iOS jobs). Because there is no iOS CI, run a quick compile check before every release:
+iOS is **never** built on GitHub Actions (`.github/workflows/ci.yml` has no iOS job). Because there is no iOS CI, run a quick compile check before every release:
 
 ```sh
 cargo build -p nostyra-launcher --target aarch64-apple-ios
@@ -677,18 +673,6 @@ On Android (ARM64) the fourteen cores take 28,606,408 bytes stripped. They add a
 APK or AAB (measured by compressing the stripped libraries of version 0.8.0 on 2026-12-28, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
-### Release (GitHub Actions)
-
-Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
-Actions → **Release** (`.github/workflows/release.yml`) with the version and a headline. It
-commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip and the installer below and the
-signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
-all three files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
-`APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
-`NOSTYRA_GOOGLE_CLIENT_SECRET`. The Release workflow does **not** build iOS; build iOS releases
-locally with `scripts/build-ios-release.sh` and upload them by hand (see
-[iOS release](#ios-release-local-build-manual-upload)).
-
 ### macOS app and DMG
 
 `scripts/release-macos.sh` builds the universal (Apple Silicon + Intel) `Nostyra.app`, signs it with the
@@ -812,7 +796,7 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
    - `apps/launcher/package.json` → `version`
 2. Write `docs/release-notes-v<version>.md` (only what changed since the last release) and add a `docs/project-changelog.md` entry. Replace the entries of the app's What's New page in `apps/launcher/src/lib/whats-new-entries.ts` with what changed since the last release (`npm test` fails while its version is not the one in `package.json`). Commit on `dev`.
 3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm test`, `npm run typecheck` + `npm run build`).
-4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
+4. `git fetch origin main:main` (the script uses the local `main` as the previous release), then `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
 5. Build the zip, then the installer from it: `powershell -File scripts/build-portable.ps1` and `powershell -File scripts/build-installer.ps1` ([Installer build](#installer-build-windows)). The first one needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so both files match the tagged source as GPL-3.0 requires. The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target\release\nostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`). On a Mac, `bash scripts/release-macos.sh` builds the DMG ([macOS app and DMG](#macos-app-and-dmg)) and takes the same two variables.
 6. Push only main and the tag: `git push origin main v<version>`.
 7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-setup.exe`, `dist/Nostyra-<version>-windows-x64-portable.zip` and `dist/Nostyra-<version>-macos-universal.dmg`, publish.
