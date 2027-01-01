@@ -1,36 +1,15 @@
 //! A triangle on its way to the dots of one tile: which dots it covers, and how far away
 //! it is there.
 
-// Loops over the lanes of several arrays read better with a number.
-#![allow(clippy::needless_range_loop)]
-
+pub use crate::lanes::LANES;
+use crate::lanes::{Reals, Words};
 use crate::scene::Scene;
 use crate::vram::word;
 
 /// Dots along one side of a tile.
 pub const SIDE: usize = 32;
-/// Dots that are worked on together.
-pub const LANES: usize = 8;
-/// Such groups in a tile: four in each row.
+/// Groups of dots in a tile: four in each row.
 pub const BLOCKS: usize = SIDE * SIDE / LANES;
-
-/// The numbers of the lanes, to be multiplied. A compiler that knows them makes something else
-/// of every lane, and then it finds no vector instructions for all of them any more. So it must
-/// not know them: [`Steps::new`] hides them.
-#[derive(Clone, Copy)]
-pub struct Steps {
-    whole: [i32; LANES],
-    real: [f32; LANES],
-}
-
-impl Steps {
-    pub fn new() -> Self {
-        std::hint::black_box(Self {
-            whole: [0, 1, 2, 3, 4, 5, 6, 7],
-            real: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
-        })
-    }
-}
 
 /// Steps per dot for corners.
 const FINE: f32 = 64.0;
@@ -49,16 +28,30 @@ pub struct Plane {
 }
 
 impl Plane {
+    /// Its value at the first dot of a group.
+    #[inline(always)]
+    fn first(&self, block: usize) -> f32 {
+        let (x, y) = ((block % 4 * LANES) as f32, (block / 4) as f32);
+        self.at + self.down * y + self.right * x
+    }
+
     /// Its values in a group of dots.
     #[inline(always)]
-    pub fn lanes(&self, block: usize, steps: &Steps) -> [f32; LANES] {
-        let (x, y) = ((block % 4 * LANES) as f32, (block / 4) as f32);
-        let first = self.at + self.down * y + self.right * x;
-        let mut lanes = [0.0; LANES];
-        for lane in 0..LANES {
-            lanes[lane] = steps.real[lane] * self.right + first;
-        }
-        lanes
+    pub fn lanes(&self, block: usize) -> Reals {
+        Reals::multiples(self.right) + Reals::all(self.first(block))
+    }
+
+    /// The same as [`Self::lanes`] for many groups.
+    #[inline(always)]
+    pub fn all_lanes(self) -> impl Fn(usize) -> Reals {
+        let steps = Reals::multiples(self.right);
+        move |block| steps + Reals::all(self.first(block))
+    }
+
+    /// The one in the middle of a group.
+    #[inline(always)]
+    pub fn middle(&self, block: usize) -> f32 {
+        (LANES / 2) as f32 * self.right + self.first(block)
     }
 }
 
@@ -196,37 +189,55 @@ impl Outline {
         count(self.rows) * count(self.columns)
     }
 
-    /// Calls `draw` for each group of dots, with a number per dot that is negative outside.
+    /// The rows of a column of groups in which a dot may be inside, without the last one. It may
+    /// be a row too many, which costs less than to be exact.
     #[inline(always)]
-    pub fn for_each(&self, by: &Steps, mut draw: impl FnMut(usize, &[i32; LANES])) {
-        // What each dot of a group adds, and the largest of that.
-        let mut steps = [[0; LANES]; 3];
-        for (steps, edge) in steps.iter_mut().zip(&self.edges) {
-            for lane in 0..LANES {
-                steps[lane] = by.whole[lane] * edge.right;
-            }
+    fn rows_of(&self, column: usize, per_row: &[f32; 3]) -> [usize; 2] {
+        let (mut top, mut bottom) = (self.rows[0] as f32, self.rows[1] as f32);
+        for (edge, per_row) in self.edges.iter().zip(per_row) {
+            // The dot that is the farthest inside, in the tile's first row.
+            let x = (column * LANES) as i32;
+            let first = edge.at + edge.right * x + (edge.right * 7).max(0);
+            // Where this edge crosses the column: infinitely far away if it is level, unless it
+            // is right there.
+            let row = -(first as f32) * per_row;
+            let (from, to) = if edge.down > 0 {
+                (row, bottom)
+            } else if edge.down < 0 {
+                (top, row + 0.01)
+            } else {
+                (top, if first < 0 { -1.0 } else { bottom })
+            };
+            top = if from > top { from } else { top };
+            bottom = if to < bottom { to } else { bottom };
         }
-        let most = self.edges.map(|edge| (edge.right * 7).max(0));
-        for y in self.rows[0]..=self.rows[1] {
-            let row = self.edges.map(|edge| edge.at + edge.down * y as i32);
-            for column in self.columns[0]..=self.columns[1] {
-                let mut first = row;
-                let mut nearest = 0;
-                for i in 0..3 {
-                    first[i] += self.edges[i].right * (column * LANES) as i32;
-                    nearest |= first[i] + most[i];
+        // No row at all if the edges leave nothing between them.
+        [top as usize, (bottom + 1.0) as usize]
+    }
+
+    /// Calls `draw` for each group of dots around it, with a number per dot that is negative
+    /// outside. Some of them have no dot inside: computers mostly guess wrong which ones, so
+    /// that it is for `draw` to decide whether to look.
+    #[inline(always)]
+    pub fn for_each(&self, mut draw: impl FnMut(usize, Words)) {
+        let steps = self.edges.map(|edge| Words::multiples(edge.right));
+        let down = self.edges.map(|edge| Words::all(edge.down));
+        let per_row = self.edges.map(|edge| 1.0 / edge.down as f32);
+        for column in self.columns[0]..=self.columns[1] {
+            let [top, end] = self.rows_of(column, &per_row);
+            if top >= end {
+                continue;
+            }
+            let mut now = [0, 1, 2].map(|i| {
+                let edge = &self.edges[i];
+                let x = (column * LANES) as i32;
+                steps[i] + Words::all(edge.at + edge.down * top as i32 + edge.right * x)
+            });
+            for y in top..end {
+                draw((y * 4 + column) % BLOCKS, now[0] | now[1] | now[2]);
+                for (now, down) in now.iter_mut().zip(down) {
+                    *now = *now + down;
                 }
-                // All dots are outside of the same edge.
-                if nearest < 0 {
-                    continue;
-                }
-                let mut outside = [0; LANES];
-                for lane in 0..LANES {
-                    outside[lane] = (steps[0][lane] + first[0])
-                        | (steps[1][lane] + first[1])
-                        | (steps[2][lane] + first[2]);
-                }
-                draw(y * 4 + column, &outside);
             }
         }
     }
@@ -376,7 +387,7 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fine, visible_area, Outline};
+    use super::{fine, visible_area, Outline, BLOCKS, LANES, SIDE};
 
     /// Only builds that check sums would stop.
     #[test]
@@ -395,6 +406,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Rows are left out before anyone looks at their dots. None may have one inside.
+    #[test]
+    fn no_dot_inside_is_left_out() {
+        let mut seed = 1_u64;
+        let mut next = |range: i64| {
+            seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+            (seed >> 33) as i64 % (2 * range + 1) - range
+        };
+        let mut covered = 0;
+        for round in 0..20_000 {
+            // From small ones to those that reach far beyond the tile, and some level sides.
+            let range = [200, 2500, 40_000, 1 << 29][round % 4];
+            let mut corners = [(); 3].map(|()| [1024 + next(range), 1024 + next(range)]);
+            if round % 5 == 0 {
+                corners[1][1] = corners[0][1];
+            }
+            let Some(area) = visible_area(0, &corners) else {
+                continue;
+            };
+            let Some(outline) = Outline::new(&corners, area) else {
+                continue;
+            };
+            let mut found = [0; BLOCKS];
+            outline.for_each(|block, outside| found[block] = outside.is_positive().lanes());
+            for (dot, lanes) in (0..SIDE * SIDE).map(|dot| (dot, found[dot / LANES])) {
+                let (x, y) = ((dot % SIDE) as i32, (dot / SIDE) as i32);
+                let is_inside = outline
+                    .edges
+                    .iter()
+                    .all(|edge| edge.at + edge.right * x + edge.down * y >= 0);
+                assert_eq!(
+                    lanes >> (dot % LANES) & 1 != 0,
+                    is_inside,
+                    "{corners:?} {x} {y}"
+                );
+                covered += u32::from(is_inside);
+            }
+        }
+        assert!(covered > 1_000_000);
     }
 
     /// Flycast hides the same ones; a program of our own cannot show a wrong direction.

@@ -34,6 +34,7 @@ mod fpu;
 mod gdrom;
 mod halves;
 pub mod jit;
+mod lanes;
 #[cfg(test)]
 mod layer_tests;
 mod libretro_core;

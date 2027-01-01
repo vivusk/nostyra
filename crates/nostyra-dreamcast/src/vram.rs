@@ -85,6 +85,27 @@ impl Vram {
         self.touch(at);
     }
 
+    /// Writes words of the 32-bit view from one place on. They go to every second word of memory.
+    pub fn write_words(&mut self, address: u32, words: &[[u8; 4]]) {
+        let at = narrow(address & !3) & (VRAM - 4);
+        let (start, side) = (at & !7, at & 4);
+        let pairs = self.data[start..].as_chunks_mut::<8>().0;
+        if pairs.len() < words.len() {
+            // The view goes on at its beginning, or in its other half.
+            for (at, word) in (address & !3..).step_by(4).zip(words) {
+                self.write32(at, u32::from_le_bytes(*word));
+            }
+            return;
+        }
+        for (pair, word) in pairs.iter_mut().zip(words) {
+            pair[side..side + 4].copy_from_slice(word);
+        }
+        let end = start + words.len() * 8;
+        for page in (start..end).step_by(PAGE).chain(end.checked_sub(8)) {
+            self.touch(page);
+        }
+    }
+
     pub fn write_block(&mut self, address: u32, block: &[u8; 32]) {
         let address = address & !31;
         if address & 0x0100_0000 == 0 {

@@ -1,9 +1,6 @@
 //! Fog: colours fade into another one, by distance or as a corner says.
 
-// Loops over the lanes of several arrays read better with a number.
-#![allow(clippy::needless_range_loop)]
-
-use crate::face::LANES;
+use crate::lanes::{Halves, Reals, Words};
 use crate::paint::{times, Colors};
 use crate::pvr::{reg, Registers};
 
@@ -74,60 +71,49 @@ impl Fog {
 
     /// `depth` is one divided by the distance, `corners` the fog that the corners ask for.
     #[inline(never)]
-    pub fn apply(
-        &self,
-        registers: &Registers,
-        depth: &[f32; LANES],
-        corners: &[u16; LANES],
-        colors: &mut Colors,
-    ) {
+    pub fn apply(&self, registers: &Registers, depth: Reals, corners: Halves, colors: &mut Colors) {
         if let Some([least, most]) = &self.limits {
             for (channel, colors) in colors.iter_mut().enumerate() {
-                for color in colors {
-                    *color = (*color).min(most[channel]).max(least[channel]);
-                }
+                *colors = colors
+                    .at_most(Halves::all(most[channel]))
+                    .at_least(Halves::all(least[channel]));
             }
         }
         let part = match self.kind {
             Kind::None => return,
-            Kind::Corners => *corners,
+            Kind::Corners => corners,
             _ => self.by_distance(registers, depth),
         };
         if self.kind == Kind::Alone {
             colors[0] = part;
             for channel in 0..3 {
-                colors[channel + 1] = [self.color[channel]; LANES];
+                colors[channel + 1] = Halves::all(self.color[channel]);
             }
             return;
         }
+        let rest = Halves::all(255) - part;
         for channel in 0..3 {
-            for lane in 0..LANES {
-                let color = &mut colors[channel + 1][lane];
-                *color = times(*color, 255 - part[lane]) + times(self.color[channel], part[lane]);
-            }
+            let color = &mut colors[channel + 1];
+            *color = times(*color, rest) + times(Halves::all(self.color[channel]), part);
         }
     }
 
     /// The table has 16 entries for each power of two. An entry holds its own fog and that of
     /// the next, nearer one.
     #[inline(always)]
-    fn by_distance(&self, registers: &Registers, depth: &[f32; LANES]) -> [u16; LANES] {
-        let mut places = [0; LANES];
-        for lane in 0..LANES {
-            let nearness = depth[lane] * self.density;
-            // Written so that something that is no number counts as far away.
-            let nearness = if nearness > 1.0 { nearness } else { 1.0 };
-            let nearness = if nearness < 255.99 { nearness } else { 255.99 };
-            places[lane] = nearness.to_bits() - 1.0_f32.to_bits();
-        }
-        let mut part = [0; LANES];
-        for lane in 0..LANES {
-            let entry = registers.0[TABLE + (places[lane] >> 19 & 127) as usize];
-            let between = places[lane] >> 11 & 255;
-            let sum = (entry >> 8 & 255) * (256 - between) + (entry & 255) * between;
-            part[lane] = (sum >> 8) as u16;
-        }
-        part
+    fn by_distance(&self, registers: &Registers, depth: Reals) -> Halves {
+        let (nearest, farthest) = (Reals::all(255.99), Reals::all(1.0));
+        let nearness = depth * Reals::all(self.density);
+        // Something that is no number counts as far away.
+        let nearness = farthest.replaced(nearness, nearness.exceeds(farthest));
+        let nearness = nearest.replaced(nearness, nearest.exceeds(nearness));
+        let places = nearness.bits() - Words::all(1.0_f32.to_bits() as i32);
+        let entries = (places.shifted_down(19) & Words::all(127)).array();
+        let entries = Words::new(entries.map(|entry| registers.0[TABLE + (entry & 127) as usize]));
+        let between = (places.shifted_down(11) & Words::all(255)).halves();
+        let [this, next] = [8, 0].map(|at| (entries.shifted_down(at) & Words::all(255)).halves());
+        let sum = this.wrapping_mul(Halves::all(256) - between) + next.wrapping_mul(between);
+        sum.upper_bytes()
     }
 }
 
@@ -156,13 +142,16 @@ mod tests {
         assert_eq!(fog.kind, Kind::Distance);
         // Behind the farthest, there, one entry on, half an entry, a power of two, and nearer
         // than all.
-        let depth = [0.5, 2.0, 2.125, 2.0625, 4.0, 1000.0, f32::NAN, 0.0];
-        let part = fog.by_distance(&registers, &depth);
-        assert_eq!(part, [255, 255, 253, 254, 223, 1, 255, 255]);
-        let mut colors = [[200; LANES]; 4];
-        fog.apply(&registers, &depth, &[0; LANES], &mut colors);
-        assert_eq!(colors.map(|channel| channel[1]), [200, 0, 255, 0]);
-        assert_eq!(colors.map(|channel| channel[5]), [200, 199, 200, 199]);
+        let depth = Reals::new([0.5, 2.0, 2.125, 2.0625, 4.0, 1000.0, f32::NAN, 0.0]);
+        let part = fog.by_distance(&registers, depth);
+        assert_eq!(part.array(), [255, 255, 253, 254, 223, 1, 255, 255]);
+        let mut colors = [Halves::all(200); 4];
+        fog.apply(&registers, depth, Halves::all(0), &mut colors);
+        assert_eq!(colors.map(|channel| channel.array()[1]), [200, 0, 255, 0]);
+        assert_eq!(
+            colors.map(|channel| channel.array()[5]),
+            [200, 199, 200, 199]
+        );
     }
 
     #[test]
@@ -171,11 +160,14 @@ mod tests {
         registers.set(reg::FOG_COLOR_CORNERS, 0x00FF_0000);
         registers.set(reg::COLOR_MOST, 0xFF80_FFFF);
         let fog = Fog::new(1 << 22 | 1 << 21, true, &registers, true);
-        let mut colors = [[200; LANES]; 4];
-        let corners = [0, 255, 0, 0, 0, 0, 0, 0];
-        fog.apply(&registers, &[1.0; LANES], &corners, &mut colors);
-        assert_eq!(colors.map(|channel| channel[0]), [200, 128, 200, 200]);
-        assert_eq!(colors.map(|channel| channel[1]), [200, 255, 0, 0]);
+        let mut colors = [Halves::all(200); 4];
+        let corners = Halves::new([0, 255, 0, 0, 0, 0, 0, 0]);
+        fog.apply(&registers, Reals::all(1.0), corners, &mut colors);
+        assert_eq!(
+            colors.map(|channel| channel.array()[0]),
+            [200, 128, 200, 200]
+        );
+        assert_eq!(colors.map(|channel| channel.array()[1]), [200, 255, 0, 0]);
         assert!(!Fog::new(2 << 22, true, &registers, true).is_needed());
     }
 }

@@ -1,12 +1,8 @@
 //! Draws one tile of 32x32 dots: first who is in front, then the colours of those only.
 
-// Loops over the lanes of several arrays read better with a number.
-#![allow(clippy::needless_range_loop)]
-
-use crate::face::{
-    Face, Inside, Outline, Outlines, Plane, Reader, Steps, BLOCKS, LANES, NO_PAINT, SIDE,
-};
-use crate::paint::{blend, Colors, Paint, Shelf};
+use crate::face::{Face, Inside, Outline, Outlines, Plane, Reader, BLOCKS, LANES, NO_PAINT, SIDE};
+use crate::lanes::{Halves, Reals, Words};
+use crate::paint::{blend, put, Colors, Paint, Shelf};
 use crate::pvr::reg;
 use crate::scene::{Pass, Scene, Tile};
 use crate::volume::Volumes;
@@ -68,7 +64,7 @@ struct Piece {
     mask: u32,
     /// The next piece of the same group.
     next: u32,
-    depth: [f32; LANES],
+    depth: Reals,
 }
 
 const LAST: u32 = u32::MAX;
@@ -95,8 +91,8 @@ const EMPTY: Chain = Chain {
 };
 
 pub struct Painter {
-    depth: Box<[[f32; LANES]; BLOCKS]>,
-    owner: Box<[[u32; LANES]; BLOCKS]>,
+    depth: Box<[Reals; BLOCKS]>,
+    owner: Box<[Words; BLOCKS]>,
     pub colors: Box<[Colors; BLOCKS]>,
     /// The chip's second buffer: programs put several translucent layers together there and
     /// then draw them as one.
@@ -106,7 +102,7 @@ pub struct Painter {
     /// This is the tile's first pass: nothing is in its buffers yet.
     is_first: bool,
     /// The nearest translucent dots so far.
-    front: Box<[[f32; LANES]; BLOCKS]>,
+    front: Box<[Reals; BLOCKS]>,
     chains: Box<[Chain; BLOCKS]>,
     pieces: Vec<Piece>,
     faces: Vec<Face>,
@@ -117,87 +113,35 @@ pub struct Painter {
     effort: u32,
     outlines: Vec<Outlines>,
     volumes: Volumes,
-    steps: Steps,
     pub work: Work,
 }
 
-/// All ones where a dot is nearer or farther, as a program wants it.
+/// Set where a dot is nearer or farther, as a program wants it, and not `outside`.
 #[inline(always)]
-fn compare(
-    how: u32,
-    new: &[f32; LANES],
-    old: &[f32; LANES],
-    outside: &[i32; LANES],
-) -> [u32; LANES] {
-    #[inline(always)]
-    fn all(
-        new: &[f32; LANES],
-        old: &[f32; LANES],
-        outside: &[i32; LANES],
-        test: impl Fn(f32, f32) -> bool,
-    ) -> [u32; LANES] {
-        let mut mask = [0; LANES];
-        for lane in 0..LANES {
-            let passes = test(new[lane], old[lane]) & (outside[lane] >= 0);
-            mask[lane] = u32::from(passes).wrapping_neg();
-        }
-        mask
-    }
-    match how {
-        6 => all(new, old, outside, |new, old| new >= old),
-        4 => all(new, old, outside, |new, old| new > old),
-        7 => all(new, old, outside, |_, _| true),
-        3 => all(new, old, outside, |new, old| new <= old),
-        1 => all(new, old, outside, |new, old| new < old),
-        2 => all(new, old, outside, |new, old| new == old),
-        5 => all(new, old, outside, |new, old| new != old),
-        _ => [0; LANES],
-    }
-}
-
-/// Takes the new numbers where `mask` is all ones. With bits, because an `if` for each lane
-/// becomes a branch for each lane.
-#[inline(always)]
-fn replace(old: &mut [f32; LANES], new: &[f32; LANES], mask: &[u32; LANES]) {
-    for lane in 0..LANES {
-        let bits = new[lane].to_bits() & mask[lane] | old[lane].to_bits() & !mask[lane];
-        old[lane] = f32::from_bits(bits);
-    }
-}
-
-#[inline(always)]
-fn any(mask: &[u32; LANES]) -> bool {
-    mask.iter().fold(0, |all, lane| all | lane) != 0
-}
-
-#[inline(always)]
-fn bits(mask: &[u32; LANES]) -> u32 {
-    let mut all = 0;
-    for lane in 0..LANES {
-        all |= mask[lane] & 1 << lane;
-    }
-    all
-}
-
-#[inline(always)]
-fn halves(bits: u32) -> [u16; LANES] {
-    let mut mask = [0; LANES];
-    for (lane, mask) in mask.iter_mut().enumerate() {
-        *mask = ((bits as u16 >> lane) & 1).wrapping_neg();
-    }
-    mask
+fn compare(how: u32, new: Reals, old: Reals, outside: Words) -> Words {
+    let passes = match how {
+        6 => new.reaches(old),
+        4 => new.exceeds(old),
+        7 => Words::all(-1),
+        3 => old.reaches(new),
+        1 => old.exceeds(new),
+        2 => new.equals(old),
+        5 => !new.equals(old),
+        _ => Words::all(0),
+    };
+    passes & outside.is_positive()
 }
 
 impl Painter {
     pub fn new() -> Self {
         Self {
-            depth: Box::new([[0.0; LANES]; BLOCKS]),
-            owner: Box::new([[0; LANES]; BLOCKS]),
-            colors: Box::new([[[0; LANES]; 4]; BLOCKS]),
-            apart: Box::new([[[0; LANES]; 4]; BLOCKS]),
+            depth: Box::new([Reals::all(0.0); BLOCKS]),
+            owner: Box::new([Words::all(0); BLOCKS]),
+            colors: Box::new([Colors::default(); BLOCKS]),
+            apart: Box::new([Colors::default(); BLOCKS]),
             has_apart: false,
             is_first: true,
-            front: Box::new([[0.0; LANES]; BLOCKS]),
+            front: Box::new([Reals::all(0.0); BLOCKS]),
             chains: Box::new([EMPTY; BLOCKS]),
             pieces: Vec::new(),
             faces: Vec::new(),
@@ -207,7 +151,6 @@ impl Painter {
             effort: 0,
             outlines: Vec::new(),
             volumes: Volumes::new(),
-            steps: Steps::new(),
             work: Work::default(),
         }
     }
@@ -228,7 +171,7 @@ impl Painter {
         let back_depth = f32::from_bits(scene.registers.get(reg::BACK_DEPTH) & !15);
         for (number, pass) in scene.passes[tile.passes.clone()].iter().enumerate() {
             if !pass.keeps_depth {
-                self.depth.fill([back_depth; LANES]);
+                self.depth.fill(Reals::all(back_depth));
             }
             let first = self.faces.len();
             let background = if number == 0 {
@@ -238,7 +181,7 @@ impl Painter {
             } else {
                 NOBODY
             };
-            self.owner.fill([background; LANES]);
+            self.owner.fill(Words::all(background as i32));
             self.is_first = number == 0;
             self.draw_pass(&reader, pass, first);
         }
@@ -308,7 +251,7 @@ impl Painter {
                 let groups = outlines.iter().flatten().map(Outline::groups);
                 spend(effort, groups.sum());
             }
-            self.volumes.push(first_word, side, &self.steps);
+            self.volumes.push(first_word, side);
         });
         self.effort = effort;
     }
@@ -338,10 +281,10 @@ impl Painter {
             });
         }
         for &number in &order {
-            let face = self.faces[number as usize];
+            let Face { words, depth, .. } = self.faces[number as usize];
             for outline in outlines[(number - first) as usize].iter().flatten() {
                 if spend(&mut self.effort, outline.groups()) {
-                    self.collect(&face, outline, number, is_sorted);
+                    self.collect((words[0], depth), outline, number, is_sorted);
                 }
             }
         }
@@ -350,46 +293,37 @@ impl Painter {
 
     #[inline(always)]
     fn put_in_front(&mut self, face: &Face, outline: &Outline, number: u32) {
-        let steps = self.steps;
         let how = face.words[0] >> 29;
         let keeps_depth = face.words[0] >> 26 & 1 != 0;
-        // The usual one gets a loop of its own.
-        if how == 6 && !keeps_depth {
-            outline.for_each(&steps, |block, outside| {
-                self.own(&face.depth, &steps, (6, false), block, outside, number);
-            });
-        } else {
-            outline.for_each(&steps, |block, outside| {
-                self.own(
-                    &face.depth,
-                    &steps,
-                    (how, keeps_depth),
-                    block,
-                    outside,
-                    number,
-                );
-            });
+        let depth = face.depth.all_lanes();
+        // The usual ones get loops of their own.
+        match (how, keeps_depth) {
+            (6, false) => outline.for_each(|block, outside| {
+                self.own(depth(block), (6, false), block, outside, number);
+            }),
+            (4, false) => outline.for_each(|block, outside| {
+                self.own(depth(block), (4, false), block, outside, number);
+            }),
+            how => outline.for_each(|block, outside| {
+                self.own(depth(block), how, block, outside, number);
+            }),
         }
     }
 
     #[inline(always)]
     fn own(
         &mut self,
-        plane: &Plane,
-        steps: &Steps,
+        new: Reals,
         (how, keeps_depth): (u32, bool),
         block: usize,
-        outside: &[i32; LANES],
+        outside: Words,
         number: u32,
     ) {
-        let new = plane.lanes(block, steps);
         let (depth, owner) = (&mut self.depth[block], &mut self.owner[block]);
-        let mask = compare(how, &new, depth, outside);
-        for lane in 0..LANES {
-            owner[lane] = number & mask[lane] | owner[lane] & !mask[lane];
-        }
+        let mask = compare(how, new, *depth, outside);
+        *owner = owner.replaced(Words::all(number as i32), mask);
         if !keeps_depth {
-            replace(depth, &new, &mask);
+            *depth = depth.replaced(new, mask);
         }
     }
 
@@ -423,29 +357,24 @@ impl Painter {
         number: u32,
         effort: &mut u32,
     ) {
-        let steps = self.steps;
         let how = face.words[0] >> 29;
         let keeps_depth = face.words[0] >> 26 & 1 != 0;
-        let limit = (scene.registers.get(reg::ALPHA_LIMIT) & 0xFF) as u16;
+        let limit = (scene.registers.get(reg::ALPHA_LIMIT) & 0xFF) as i32;
         let paint = self.paint(scene, number, false);
-        outline.for_each(&steps, |block, outside| {
-            let new = face.depth.lanes(block, &steps);
-            let mut mask = compare(how, &new, &self.depth[block], outside);
-            if !any(&mask) || !spend(effort, cost::PIECE) {
+        outline.for_each(|block, outside| {
+            let new = face.depth.lanes(block);
+            let depth = &mut self.depth[block];
+            let mask = compare(how, new, *depth, outside);
+            if mask.lanes() == 0 || !spend(effort, cost::PIECE) {
                 return;
             }
-            let alpha = self.paints[paint].colors(block, &self.steps, &scene.registers)[0];
+            let alpha = self.paints[paint].colors(block, &scene.registers)[0];
             self.work.groups += 1;
-            for lane in 0..LANES {
-                if alpha[lane] < limit {
-                    mask[lane] = 0;
-                }
-                if mask[lane] != 0 {
-                    self.owner[block][lane] = number;
-                    if !keeps_depth {
-                        self.depth[block][lane] = new[lane];
-                    }
-                }
+            let mask = mask & (alpha.words() - Words::all(limit)).is_positive();
+            let owner = &mut self.owner[block];
+            *owner = owner.replaced(Words::all(number as i32), mask);
+            if !keeps_depth {
+                *depth = depth.replaced(new, mask);
             }
         });
     }
@@ -457,17 +386,14 @@ impl Painter {
             let inside = if self.volumes.is_empty() {
                 0
             } else {
-                self.volumes.inside(block, &self.depth[block])
+                self.volumes.inside(block, self.depth[block])
             };
+            let numbers = owners.array();
             let mut left = 0xFF_u32;
             while left != 0 {
                 let lane = left.trailing_zeros();
-                let number = owners[lane as usize];
-                let mut same = [0; LANES];
-                for lane in 0..LANES {
-                    same[lane] = u32::from(owners[lane] == number).wrapping_neg();
-                }
-                let mut covered = bits(&same);
+                let number = numbers[lane as usize % LANES];
+                let mut covered = owners.equals(Words::all(number as i32)).lanes();
                 let mut is_inside = false;
                 if inside != 0
                     && number != NOBODY
@@ -481,22 +407,21 @@ impl Painter {
                     continue;
                 }
                 let paint = self.paint(scene, number, is_inside);
-                let colors = self.paints[paint].colors(block, &self.steps, &scene.registers);
+                let paint = &self.paints[paint];
+                let colors = paint.colors(block, &scene.registers);
                 self.work.groups += 1;
                 self.work.opaque += u64::from(covered.count_ones());
-                if self.paints[paint].mode >> 24 & 3 != 0 {
-                    self.own_apart(self.paints[paint].mode, block, colors, covered);
-                    continue;
-                }
-                if covered == 0xFF {
+                if paint.mode >> 24 & 3 != 0 {
+                    let mode = paint.mode;
+                    self.own_apart(mode, block, colors, covered);
+                } else if covered == 0xFF {
                     self.colors[block] = colors;
-                    continue;
-                }
-                let mask = halves(covered);
-                for (channel, new) in self.colors[block].iter_mut().zip(&colors) {
-                    for lane in 0..LANES {
-                        channel[lane] = new[lane] & mask[lane] | channel[lane] & !mask[lane];
-                    }
+                } else {
+                    put(
+                        &colors,
+                        &mut self.colors[block],
+                        Halves::from_lanes(covered),
+                    );
                 }
             }
         }
@@ -504,32 +429,39 @@ impl Painter {
 
     /// Notes where a translucent triangle can be seen.
     #[inline(always)]
-    fn collect(&mut self, face: &Face, outline: &Outline, number: u32, is_sorted: bool) {
-        let steps = self.steps;
+    fn collect(
+        &mut self,
+        (first_word, plane): (u32, Plane),
+        outline: &Outline,
+        number: u32,
+        is_sorted: bool,
+    ) {
         // Without the program's own order, only what is in front of the opaque ones counts.
-        let how = if is_sorted { face.words[0] >> 29 } else { 6 };
-        let keeps_depth = !is_sorted || face.words[0] >> 26 & 1 != 0;
-        outline.for_each(&steps, |block, outside| {
-            let new = face.depth.lanes(block, &steps);
-            let mask = compare(how, &new, &self.depth[block], outside);
-            if !any(&mask) || self.pieces.len() == MOST_PIECES {
+        let how = if is_sorted { first_word >> 29 } else { 6 };
+        let keeps_depth = !is_sorted || first_word >> 26 & 1 != 0;
+        let lanes_of = plane.all_lanes();
+        outline.for_each(|block, outside| {
+            let new = lanes_of(block);
+            let depth = &mut self.depth[block];
+            let mask = compare(how, new, *depth, outside);
+            let lanes = mask.lanes();
+            if lanes == 0 || self.pieces.len() == MOST_PIECES {
                 return;
             }
             let chain = &mut self.chains[block];
             if !keeps_depth {
-                replace(&mut self.depth[block], &new, &mask);
+                *depth = depth.replaced(new, mask);
             }
             if !is_sorted {
                 let front = &mut self.front[block];
                 // With the same depth, the order of the list counts.
                 let is_earlier = chain.first != LAST && number < chain.last_face;
-                let mut is_behind = 0;
-                for lane in 0..LANES {
-                    let same = u32::from(is_earlier & (new[lane] == front[lane]));
-                    is_behind |= (u32::from(new[lane] < front[lane]) | same) & mask[lane];
+                let mut is_behind = front.exceeds(new);
+                if is_earlier {
+                    is_behind = is_behind | front.equals(new);
                 }
-                replace(front, &new, &mask);
-                chain.is_ordered &= is_behind == 0;
+                *front = front.replaced(new, mask);
+                chain.is_ordered &= is_behind.lanes() & lanes == 0;
             }
             let place = self.pieces.len() as u32;
             if chain.first == LAST {
@@ -541,7 +473,7 @@ impl Painter {
             chain.last_face = number;
             self.pieces.push(Piece {
                 face: number,
-                mask: bits(&mask),
+                mask: lanes,
                 next: LAST,
                 depth: new,
             });
@@ -553,8 +485,7 @@ impl Painter {
         if !spend(&mut self.effort, cost::PIECE) {
             return;
         }
-        let Piece { face, depth, .. } = &self.pieces[piece as usize];
-        let face = *face;
+        let Piece { face, depth, .. } = self.pieces[piece as usize];
         let mut inside = 0;
         if !self.volumes.is_empty()
             && self.faces[face as usize].inside != Inside::Same
@@ -580,14 +511,19 @@ impl Painter {
     ) {
         let paint = self.paint(scene, face, is_inside);
         let paint = &self.paints[paint];
-        let colors = paint.colors(block, &self.steps, &scene.registers);
+        let colors = paint.colors(block, &scene.registers);
         self.work.groups += 1;
         self.work.translucent += u64::from(mask.count_ones());
         if paint.mode >> 24 & 3 != 0 {
             let mode = paint.mode;
             return self.blend_apart(mode, block, colors, mask);
         }
-        blend(paint.mode, &colors, &mut self.colors[block], &halves(mask));
+        blend(
+            paint.mode,
+            &colors,
+            &mut self.colors[block],
+            Halves::from_lanes(mask),
+        );
     }
 
     /// Blends with the second buffer: into it, or what is there instead of the triangle's own
@@ -603,7 +539,7 @@ impl Painter {
         } else {
             &mut self.colors[block]
         };
-        blend(mode, &colors, under, &halves(mask));
+        blend(mode, &colors, under, Halves::from_lanes(mask));
     }
 
     /// The same for dots that an opaque triangle owns: it replaces what is there.
@@ -613,28 +549,21 @@ impl Painter {
         if mode >> 25 & 1 != 0 {
             colors = self.apart[block];
         }
-        let mask = halves(mask);
-        let put = |under: &mut Colors, new: &Colors| {
-            for (channel, new) in under.iter_mut().zip(new) {
-                for lane in 0..LANES {
-                    channel[lane] = new[lane] & mask[lane] | channel[lane] & !mask[lane];
-                }
-            }
-        };
+        let mask = Halves::from_lanes(mask);
         if mode >> 24 & 1 != 0 {
-            put(&mut self.apart[block], &colors);
+            put(&colors, &mut self.apart[block], mask);
             // Nobody else has drawn there. Another tile's colours must not be seen.
             if self.is_first {
-                put(&mut self.colors[block], &[[0; LANES]; 4]);
+                put(&Colors::default(), &mut self.colors[block], mask);
             }
         } else {
-            put(&mut self.colors[block], &colors);
+            put(&colors, &mut self.colors[block], mask);
         }
     }
 
     fn prepare_apart(&mut self) {
         if !self.has_apart {
-            self.apart.fill([[0; LANES]; 4]);
+            self.apart.fill(Colors::default());
             self.has_apart = true;
         }
     }
@@ -679,7 +608,10 @@ impl Painter {
         while spend(&mut self.effort, pieces.len() as u32 * cost::LOOK) {
             let mut farthest: [Option<(usize, f32)>; LANES] = [None; LANES];
             for (i, (&number, mask)) in pieces.iter().zip(&left).enumerate() {
-                let depth = &self.pieces[number as usize].depth;
+                if *mask == 0 {
+                    continue;
+                }
+                let depth = self.pieces[number as usize].depth.array();
                 for lane in (0..LANES).filter(|lane| mask >> lane & 1 != 0) {
                     if farthest[lane].is_none_or(|(_, least)| depth[lane] < least) {
                         farthest[lane] = Some((i, depth[lane]));

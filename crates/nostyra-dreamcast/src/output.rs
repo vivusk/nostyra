@@ -5,6 +5,7 @@
 
 use crate::face::{BLOCKS, LANES, SIDE};
 use crate::halves;
+use crate::lanes::Halves;
 use crate::paint::Colors;
 use crate::pvr::{reg, Registers};
 use crate::scene::{Scene, Target};
@@ -22,28 +23,31 @@ pub struct Output {
     bytes: Vec<u8>,
 }
 
+/// Alpha, red, green and blue of a group of dots.
+type Bytes = [[u16; LANES]; 4];
+
 /// What is added before the lower bits are cut off.
-const PATTERN: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+const PATTERN: [[u16; LANES]; 4] = [
+    [0, 8, 2, 10, 0, 8, 2, 10],
+    [12, 4, 14, 6, 12, 4, 14, 6],
+    [3, 11, 1, 9, 3, 11, 1, 9],
+    [15, 7, 13, 5, 15, 7, 13, 5],
+];
 
 /// Dots with 16 bits.
 #[inline(always)]
-fn pack16(control: u32, colors: &Colors, y: usize) -> [u32; LANES] {
-    let mut steps = [0; LANES];
-    if control >> 3 & 1 != 0 {
-        for (lane, step) in steps.iter_mut().enumerate() {
-            *step = PATTERN[y % 4][lane % 4];
-        }
-    }
+fn pack16(control: u32, colors: &Colors, y: usize) -> Halves {
+    let steps = if control >> 3 & 1 != 0 {
+        Halves::new(PATTERN[y % 4])
+    } else {
+        Halves::all(0)
+    };
     let part = |channel: usize, bits: u32, at: u32| {
-        let mut part = [0; LANES];
-        for lane in 0..LANES {
-            let value = u32::from(colors[channel][lane]) + (steps[lane] << 1 >> (bits - 3));
-            part[lane] = value.min(255) >> (8 - bits) << at;
-        }
-        part
+        let value = colors[channel] + steps.shifted_up(1).shifted_down(bits - 3);
+        let value = value.at_most(Halves::all(255));
+        value.shifted_down(8 - bits).shifted_up(at)
     };
     let kind = control & 7;
-    let mut dots = [0; LANES];
     let [red, green, blue] = match kind {
         1 => [part(1, 5, 11), part(2, 6, 5), part(3, 5, 0)],
         2 => [part(1, 4, 8), part(2, 4, 4), part(3, 4, 0)],
@@ -51,22 +55,23 @@ fn pack16(control: u32, colors: &Colors, y: usize) -> [u32; LANES] {
     };
     // What the rest of the bits says depends on the kind.
     let (extra, limit) = (control >> 15 & 1, control >> 16 & 0xFF);
-    for lane in 0..LANES {
-        let alpha = u32::from(colors[0][lane]);
-        let upper = match kind {
-            0 => extra << 15,
-            1 => 0,
-            2 => alpha >> 4 << 12,
-            _ => u32::from(alpha >= limit) << 15,
-        };
-        dots[lane] = upper | red[lane] | green[lane] | blue[lane];
-    }
-    dots
+    let alpha = colors[0];
+    let upper = match kind {
+        0 => Halves::all((extra << 15) as u16),
+        1 => Halves::all(0),
+        2 => alpha.shifted_down(4).shifted_up(12),
+        _ => {
+            let limit = Halves::all(limit as u16);
+            Halves::all(0).replaced(Halves::all(1 << 15), alpha.at_most(limit).equals(limit))
+        }
+    };
+    // None of them has bits where another one has.
+    upper + red + green + blue
 }
 
 /// Dots with 24 or 32 bits.
 #[inline(always)]
-fn pack32(control: u32, colors: &Colors) -> [u32; LANES] {
+fn pack32(control: u32, colors: &Bytes) -> [u32; LANES] {
     let mut dots = [0; LANES];
     for lane in 0..LANES {
         let [alpha, red, green, blue] =
@@ -103,20 +108,23 @@ impl Output {
         self.bytes.resize(self.width as usize * SIDE * size, 0);
         let blocks = self.width as usize / LANES;
         for (block, bytes) in self.bytes.chunks_exact_mut(LANES * size).enumerate() {
-            let halved;
             let colors = if is_narrowed {
-                halved = halve(&colors[block * 2], &colors[block * 2 + 1]);
-                &halved
+                let [left, right] = [0, 1].map(|half| colors[block * 2 + half].map(Halves::array));
+                halve(&left, &right).map(Halves::new)
             } else {
-                &colors[block]
+                colors[block]
             };
-            let dots = if size == 2 {
-                pack16(control, colors, block / blocks)
+            if size == 2 {
+                bytes.copy_from_slice(&pack16(control, &colors, block / blocks).bytes());
+                continue;
+            }
+            let dots = pack32(control, &colors.map(Halves::array)).map(u32::to_le_bytes);
+            if size == 4 {
+                bytes.copy_from_slice(dots.as_flattened());
             } else {
-                pack32(control, colors)
-            };
-            for (bytes, dot) in bytes.chunks_exact_mut(size).zip(dots) {
-                bytes.copy_from_slice(&dot.to_le_bytes()[..size]);
+                for (bytes, [blue, green, red, _]) in bytes.as_chunks_mut().0.iter_mut().zip(dots) {
+                    *bytes = [blue, green, red];
+                }
             }
         }
     }
@@ -150,7 +158,7 @@ impl Output {
 }
 
 /// A block of twice as many dots, with the mean of each two.
-fn halve(left: &Colors, right: &Colors) -> Colors {
+fn halve(left: &Bytes, right: &Bytes) -> Bytes {
     let mut colors = *left;
     for (channel, colors) in colors.iter_mut().enumerate() {
         for (lane, color) in colors.iter_mut().enumerate() {
@@ -170,10 +178,7 @@ fn write_row(at: u32, bytes: &[u8], is_texture: bool, vram: &mut Vram) {
         vram.touch(at);
         vram.touch(at + bytes.len() - 1);
     } else if at.is_multiple_of(4) && bytes.len().is_multiple_of(4) {
-        // Whole rows at once are slower on phones: the other half of these words has to stay.
-        for (at, word) in (at..).step_by(4).zip(bytes.as_chunks::<4>().0) {
-            vram.write32(at, u32::from_le_bytes(*word));
-        }
+        vram.write_words(at, bytes.as_chunks::<4>().0);
     } else {
         for (at, byte) in (at..).zip(bytes) {
             let place = narrow(at) & (VRAM - 1);

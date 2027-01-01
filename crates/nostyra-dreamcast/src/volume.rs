@@ -4,7 +4,8 @@
 //! A dot is inside if an odd number of the shape's sides is in front of it. One after the
 //! other, volumes add what is inside of them to the area, or take it away.
 
-use crate::face::{Face, Outlines, Steps, BLOCKS, LANES};
+use crate::face::{Face, Outlines, BLOCKS};
+use crate::lanes::Reals;
 
 /// The sides that a tile may have in a group of dots, together. No game comes near; it limits
 /// the memory that damaged lists take.
@@ -17,7 +18,7 @@ struct Cut {
     mask: u32,
     /// The next cut of the same group.
     next: u32,
-    depth: [f32; LANES],
+    depth: Reals,
 }
 
 const LAST: u32 = u32::MAX;
@@ -65,17 +66,16 @@ impl Volumes {
 
     /// Takes the next side in the list. `first_word` tells whether it completes its volume,
     /// also if no dot of the tile can see it.
-    pub fn push(&mut self, first_word: u32, side: Option<(Face, Outlines)>, steps: &Steps) {
+    pub fn push(&mut self, first_word: u32, side: Option<(Face, Outlines)>) {
         if self.effects.is_empty() {
             self.effects.push(Effect::None);
         }
         if let Some((face, outlines)) = side {
             for outline in outlines.iter().flatten() {
-                outline.for_each(steps, |block, outside| {
-                    let mask = (0..LANES)
-                        .fold(0, |mask, lane| mask | u32::from(outside[lane] >= 0) << lane);
+                outline.for_each(|block, outside| {
+                    let mask = outside.is_positive().lanes();
                     if mask != 0 {
-                        self.cut(block, mask, face.depth.lanes(block, steps));
+                        self.cut(block, mask, face.depth.lanes(block));
                     }
                 });
             }
@@ -91,7 +91,7 @@ impl Volumes {
         self.effects.push(Effect::None);
     }
 
-    fn cut(&mut self, block: usize, mask: u32, depth: [f32; LANES]) {
+    fn cut(&mut self, block: usize, mask: u32, depth: Reals) {
         if self.cuts.len() == MOST_CUTS {
             return;
         }
@@ -118,8 +118,11 @@ impl Volumes {
     }
 
     /// The dots of a group that are inside, if they are so far away.
-    pub fn inside(&self, block: usize, depth: &[f32; LANES]) -> u32 {
+    pub fn inside(&self, block: usize, depth: Reals) -> u32 {
         let mut next = self.chains[block][0];
+        if next == LAST {
+            return 0;
+        }
         let (mut area, mut volume, mut is_odd) = (0, 0, 0);
         while next != LAST {
             let cut = &self.cuts[next as usize];
@@ -127,11 +130,7 @@ impl Volumes {
                 area = self.complete(area, volume, is_odd);
                 (volume, is_odd) = (cut.volume, 0);
             }
-            let mut nearer = 0;
-            for (lane, (side, dot)) in cut.depth.iter().zip(depth).enumerate() {
-                nearer |= u32::from(side > dot) << lane;
-            }
-            is_odd ^= nearer & cut.mask;
+            is_odd ^= cut.depth.exceeds(depth).lanes() & cut.mask;
             next = cut.next;
         }
         self.complete(area, volume, is_odd)
