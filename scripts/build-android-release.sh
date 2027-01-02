@@ -7,7 +7,7 @@
 #   plus a .sha256 file for the AAB and the APK.
 #
 # Signing material lives outside the repository in $NOSTYRA_ANDROID_SECRETS_DIR
-# (default ~/Shinra/importances/nostyra/android):
+# (default /Volumes/Obsidian/Android/Nostyra, in the encrypted vault: mount it first):
 #   upload-keystore.jks       Google Play upload key (PKCS12)
 #   signing.env               keystore password and key alias (chmod 600)
 #   upload-certificate.pem    public certificate of the upload key
@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source "$ROOT/scripts/licence-checks.sh"
 
-SECRETS="${NOSTYRA_ANDROID_SECRETS_DIR:-$HOME/Shinra/importances/nostyra/android}"
+SECRETS="${NOSTYRA_ANDROID_SECRETS_DIR:-/Volumes/Obsidian/Android/Nostyra}"
 KEYSTORE="$SECRETS/upload-keystore.jks"
 SIGNING_ENV="$SECRETS/signing.env"
 VERSION=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').version")

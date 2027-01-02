@@ -6,7 +6,7 @@
 #   dist/Nostyra-<version>-ios-dSYMs.zip  (symbolication archive from the xcarchive)
 #
 # Signing configuration lives outside the repository in $NOSTYRA_IOS_SECRETS_DIR
-# (default ~/Shinra/importances/nostyra/ios):
+# (default /Volumes/Obsidian/Apple/Nostyra, in the encrypted vault: mount it first):
 #   signing.env   (chmod 600) containing:
 #     APPLE_DEVELOPMENT_TEAM=<10-char Apple Team ID>
 #     # Google Drive iOS OAuth client ID (public client, PKCE, no client secret)
@@ -33,7 +33,7 @@ source "$ROOT/scripts/licence-checks.sh"
 # Never inherit desktop Google Drive OAuth credentials from a macOS release shell.
 unset NOSTYRA_GOOGLE_CLIENT_ID NOSTYRA_GOOGLE_CLIENT_SECRET
 
-SECRETS="${NOSTYRA_IOS_SECRETS_DIR:-$HOME/Shinra/importances/nostyra/ios}"
+SECRETS="${NOSTYRA_IOS_SECRETS_DIR:-/Volumes/Obsidian/Apple/Nostyra}"
 SIGNING_ENV="$SECRETS/signing.env"
 command -v node >/dev/null || { echo "  ✗ node not found"; exit 1; }
 VERSION=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').version")

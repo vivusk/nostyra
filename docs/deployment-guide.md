@@ -47,7 +47,7 @@ They install over the debug app and Gradle removes it afterwards, with its saves
 test device. `assembleUniversalDebugAndroidTest` with the same options only compiles them.
 
 For Google Play, run `scripts/build-android-release.sh`: it creates the upload key on the
-first run (outside the repository, see the script header), builds the signed AAB and APK
+first run (outside the repository, in `/Volumes/Obsidian/Android/Nostyra`, see the script header), builds the signed AAB and APK
 and copies them to `dist/`. The Play version code is set by hand in
 `apps/launcher/src-tauri/tauri.android.conf.json` (`bundle.android.versionCode`, started at 1):
 raise it by 1 before every upload, since Play rejects a code it has already seen. The script also
@@ -400,9 +400,9 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
    free one while exporting the IPA. This needs a network connection and an Xcode account (or the API
    key below) with access to the app. The script prints the final number and records it in the build
    info. Only uploaded builds count: rebuilding before an upload gives the same number again.
-2. **Prepare signing secrets outside the repository:** create
-   `~/Shinra/importances/nostyra/ios/signing.env` (`chmod 600`; override directory with
-   `NOSTYRA_IOS_SECRETS_DIR`):
+2. **Prepare signing secrets outside the repository:** mount the encrypted vault
+   (`~/Shinra/Obsidian.sparsebundle`) and create `/Volumes/Obsidian/Apple/Nostyra/signing.env`
+   (`chmod 600`; override directory with `NOSTYRA_IOS_SECRETS_DIR`):
 
    ```sh
    APPLE_DEVELOPMENT_TEAM=<10-char-team-id>
@@ -677,7 +677,8 @@ APK or AAB (measured by compressing the stripped libraries of version 0.8.0 on 2
 
 `scripts/release-macos.sh` builds the universal (Apple Silicon + Intel) `Nostyra.app`, signs it with the
 Developer ID, has Apple notarize it and packs `dist/Nostyra-<version>-macos-universal.dmg`; its header lists
-the one-time setup. The runner sits in `Contents/MacOS`, Nostyra's own cores in `Contents/Frameworks`. The
+the one-time setup. The certificate exported for CI (`nostyra-github-ci.p12`) and its passwords are in
+`/Volumes/Obsidian/Apple/Nostyra`. The runner sits in `Contents/MacOS`, Nostyra's own cores in `Contents/Frameworks`. The
 script signs each core before the app, stops when a core is missing or not universal, and loads every core
 once per architecture the Mac can run. It takes the local symbols out of the app (about 30 MB) and keeps the
 binaries with them in `dist/Nostyra-<version>-macos-symbols.zip`: needed to read a crash report of that release,
