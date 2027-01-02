@@ -20,8 +20,8 @@ mod android_drive_auth;
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android_game_session_jni;
-#[cfg_attr(target_os = "ios", path = "ios_licence_texts.rs")]
 mod android_leave_app;
+#[cfg_attr(target_os = "ios", path = "ios_licence_texts.rs")]
 mod android_licence_texts;
 mod android_rom_tree;
 mod android_sync_tree;
